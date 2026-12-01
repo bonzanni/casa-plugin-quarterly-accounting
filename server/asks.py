@@ -2,10 +2,11 @@
 becomes of it. A request is queued, taken by the run's live pass only, and settled reported
 at that pass's end: the run's one message is its result. Every answer about an ask also says
 how the work stands (work_state): the unfinished run, if any, the requests no run has taken,
-and the exact task to start a helper with."""
+the exact task to start a helper with, and what the books still lack."""
 from __future__ import annotations
 
 import json
+import sys
 
 import db
 
@@ -27,14 +28,32 @@ def work_state(conn) -> dict:
     """How the work stands: `running`, the unfinished run (job.current_run) or None;
     `waiting`, the requests no run has taken; `helper_task`, the task to start a helper with
     when nothing runs and something waits; `take_over_task`, the task for a helper that takes
-    the unfinished run over. Which of them to act on is the desk's judgment."""
+    the unfinished run over; `left_open`, what the books still lack per quarter, as the views
+    count it (views.left_open), or None when it could not be counted. Which of them to act
+    on is the desk's judgment."""
     import job
     running = job.current_run(conn)
     waiting = conn.execute("SELECT count(*) FROM work_requests WHERE state='queued'"
                            ).fetchone()[0]
     return {"running": running, "waiting": waiting,
             "helper_task": HELPER_TASK if running is None and waiting > 0 else None,
-            "take_over_task": take_over_task(running["run"]) if running is not None else None}
+            "take_over_task": take_over_task(running["run"]) if running is not None else None,
+            "left_open": _left_open(conn)}
+
+
+def _left_open(conn):
+    """views.left_open, or None (unknown) when counting fails: the fact must never cost the
+    answer it rides on, nor an ask its record. One line on stderr says why, when it can."""
+    import views
+    try:
+        return views.left_open(conn)
+    except Exception as exc:  # noqa: BLE001 — the rest of the answer stands
+        try:
+            print(f"left_open: not counted ({type(exc).__name__}: {exc})", file=sys.stderr,
+                  flush=True)
+        except Exception:  # noqa: BLE001 — the line is best-effort; the answer is not
+            pass
+        return None
 
 
 def _closing(state) -> bool:

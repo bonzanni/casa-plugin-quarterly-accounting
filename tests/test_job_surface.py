@@ -29,14 +29,16 @@ class Surface(StoreCase):
         self.assertNotIn("jobs", m["casa"])
         self.assertEqual(set(m["casa"]), {"resultContract", "provides_tools", "eraseTool",
                                           "protectedTools"})
-        self.assertEqual(m["version"], "0.15.0")
+        self.assertEqual(m["version"], "0.15.1")
 
     def test_the_readme_and_changelog_name_the_casa_floor(self):
         readme = (ROOT / "README.md").read_text()
         self.assertNotIn("quietWhenScheduled", readme)
         self.assertIn("**0.14 → 0.15: needs Casa v0.390.0.**", readme)
         log = (ROOT / "CHANGELOG.md").read_text()
-        self.assertTrue(log.startswith("# Changelog\n\n## 0.15.0\n\nNeeds Casa 0.390.0."))
+        self.assertTrue(log.startswith("# Changelog\n\n## 0.15.1\n\nSame store schema (17). "
+                                       "Works with the Casa versions 0.15.0 works with."))
+        self.assertIn("\n## 0.15.0\n\nNeeds Casa 0.390.0.", log)
         self.assertIn("#1301, #1302 and #1303", log)
         self.assertIn("v0.344.39", log)
         self.assertIn("quietWhenScheduled", log)
@@ -215,13 +217,20 @@ class ToolLayer(StoreCase):
                        "no run is unfinished; while one is, nothing is recorded and the person "
                        "asks again once the check has finished)",
                        "`running` (a run not finished: its id, started_at, last_active, "
-                       "closing), `waiting` (requests no run has taken), and the exact task "
-                       "texts `helper_task` and `take_over_task`.",
+                       "closing), `waiting` (requests no run has taken), the exact task "
+                       "texts `helper_task` and `take_over_task`, and `left_open`: per quarter "
+                       "of the books with something open, oldest first, `missing` (required "
+                       "payments without a document, as its missing view lists them, less "
+                       "those the person stopped chasing) and `to_confirm` (matches waiting "
+                       "for the person's confirmation). These count the books as stored: "
+                       "while setup is stopped the views show the stop instead of the "
+                       "payments; null when they could not be counted.",
                        "Whether to leave a working helper, resume one, or start one with "
                        "exactly one of those tasks is yours to judge."):
             self.assertIn(phrase, req, phrase)
         st = " ".join(qa_server.TOOLS["ask_state"]["description"].split())
         self.assertIn("ask_state() reads how the accounting work stands", st)
+        self.assertIn("`take_over_task`, `left_open`, as request_work gives them", st)
         self.assertIn("call it once each time a helper you started for the work ends, "
                       "whatever it said", st)
         self.assertEqual(qa_server.TOOLS["ask_state"]["schema"]["required"], [])

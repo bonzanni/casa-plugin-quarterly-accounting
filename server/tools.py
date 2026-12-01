@@ -556,9 +556,15 @@ def t_job_status(args):
           "The answer's `line` is for whoever "
           "asked (a null request_id: nothing was recorded), and it says how the work stands: "
           "`running` (a run not finished: its id, started_at, last_active, closing), "
-          "`waiting` (requests no run has taken), and the exact task texts `helper_task` and "
-          "`take_over_task`. Whether to leave a working helper, resume one, or start one "
-          "with exactly one of those tasks is yours to judge.",
+          "`waiting` (requests no run has taken), the exact task texts `helper_task` and "
+          "`take_over_task`, and `left_open`: per quarter of the books with something open, "
+          "oldest first, `missing` (required payments without a document, as its missing "
+          "view lists them, less those the person stopped chasing) and `to_confirm` (matches "
+          "waiting for the person's confirmation). These count the books as stored: while "
+          "setup is stopped the views show the stop instead of the payments; null when they "
+          "could not be counted. "
+          "Whether to leave a working helper, resume one, or start one with exactly one of "
+          "those tasks is yours to judge.",
           obj({"kind": S, "trigger": S, "doc_ids": AI, "quarter": Q}, ("kind", "trigger")))
 def t_request_work(args):
     import asks
@@ -569,7 +575,8 @@ def t_request_work(args):
 
 @register("ask_state",
           "Read-only. ask_state() reads how the accounting work stands — `running`, "
-          "`waiting`, `helper_task`, `take_over_task`, as request_work gives them; call it "
+          "`waiting`, `helper_task`, `take_over_task`, `left_open`, as request_work gives "
+          "them; call it "
           "once each time a helper you started for the work ends, whatever it said. With an "
           "ask's kind and request_id, also that ask's `state` and the `line` to say.",
           obj({"kind": S, "request_id": I}))
