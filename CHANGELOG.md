@@ -13,7 +13,8 @@ Needs Casa 0.390.0. Same store schema (17).
   instead of starting a second one.
 - **An ask made while a check is finishing is kept.** You are told it starts right after the
   check that is finishing, and it does. Before, it could be answered "busy just now" and
-  had to be asked again.
+  had to be asked again. One exception stays: asking to do a quarter before the books'
+  start while a check is running records nothing; ask again when that check has finished.
 - **A check that stopped halfway is picked up.** When the finance specialist finds that the
   check it started has ended early, it carries it on or starts a fresh one that takes over
   what was left; when you stopped the work, it waits for the next ask.

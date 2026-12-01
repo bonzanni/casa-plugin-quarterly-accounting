@@ -498,10 +498,11 @@ def t_import(args):
           "no pass_token (after a summary of your context, or you were resumed), "
           "job_next(run=<your run>); if you no longer know your run, job_next() and read what "
           "it says. A task that says to take a run over gives your first call, "
-          "job_next(run=…, take_over=true), exactly. A refusal without a pass_token that does "
-          "not name your own run, or an answer that no work is waiting: end with its text as "
-          "your result. Do exactly the "
-          "unit it returns: probes, snapshot, erasures, filing, payment, mirror, view, post — "
+          "job_next(run=…, take_over=true), exactly. A refusal that there is no unfinished run "
+          "with that id: call job_next() once more with no run. Any other refusal without a "
+          "pass_token that does not name your own run, or an answer that no work is waiting: "
+          "end with its text as your result. Do exactly the unit it returns: reading, probes, "
+          "snapshot, erasures, filing, payment, mirror, view, post — "
           "and keep going until `complete`; a unit left unfinished comes again. At complete, "
           "end with its text, word for word, as your result, then one line on what was posted "
           "in the chat: the `about` of each post or view whose send was delivered, or that "
@@ -533,7 +534,7 @@ def t_job_next(args):
 
 @register("job_status",
           "Read-only, never a claim: is this run finished? `done` once it completed (it "
-          "answered `complete`, or another run took it over), with its closing `text`.",
+          "answered `complete`, or a take-over closed it), with its closing `text`.",
           obj({"run": S}, ("run",)))
 def t_job_status(args):
     import job
@@ -550,7 +551,9 @@ def t_job_status(args):
           "Record a check (kind=check, trigger=operator; a schedule's: trigger=cron) or a "
           "filed document handed over (kind=handover, trigger=operator, doc_ids) before any "
           "helper starts — getting a quarter done carries quarter (one before the books' "
-          "start moves the start, no question asked). The answer's `line` is for whoever "
+          "start moves the start, no question asked, when no run is unfinished; while one "
+          "is, nothing is recorded and the person asks again once the check has finished). "
+          "The answer's `line` is for whoever "
           "asked (a null request_id: nothing was recorded), and it says how the work stands: "
           "`running` (a run not finished: its id, started_at, last_active, closing), "
           "`waiting` (requests no run has taken), and the exact task texts `helper_task` and "

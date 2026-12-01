@@ -22,11 +22,11 @@ hold no `pass_token` (after your context was summarised, or you were resumed), c
 `job_next(run=<your run>)`; if you no longer know your run, call `job_next()` and read what
 it says. Then do exactly the unit it returns, and call `job_next(pass_token=…)`.
 Keep going until `complete`; what a unit still owes comes again. Pass `pass_token` to every
-plugin write. **Tools** load lazily: load all a unit needs in ONE `ToolSearch` `select:`
+write whose arguments include it. **Tools** load lazily: load all a unit needs in ONE `ToolSearch` `select:`
 call, never one by one.
 - A refusal that another run is in progress: if you were doing that run, continue it with
   its id; otherwise end with the refusal as your result.
-- A refusal that no unfinished run has that id: call `job_next()` again, with no run.
+- A refusal that no unfinished run has that id: call `job_next()` again with no run.
 - Any other refusal of a `job_next` without `pass_token`, or an answer that no work is
   waiting, or that the run is no longer the current one: end with it as your result.
 - A refusal that this `pass_token` is no longer the current one → `job_next(run=<your run>)`
@@ -34,8 +34,8 @@ call, never one by one.
 - `complete` → end with its text, word for word, as your result, and after it one line of
   your own on what was posted in the chat during the run: for each `post` or `view` unit
   whose send came back delivered, its `about`; or that nothing was posted. The
-  conversation that started you cannot see the chat, and decides from that line what the
-  person still needs to hear.
+  conversation that started you cannot see the chat; that line tells it what the person
+  still needs to hear.
 
 **Refusals.** A unit's write answered `refused: ` changed nothing: never retry it blindly.
 An `error: ` is a failure. Call `job_next(pass_token=…)` and carry on. If the same unit

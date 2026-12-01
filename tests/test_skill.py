@@ -315,10 +315,17 @@ class TestDesk(TempEnv):
                       'doc_id filed>])`', filing)
 
     def test_the_desk_reads_the_facts_of_the_work(self):
-        self.assertIn("`request_work` and `ask_state()` tell you: `running` (a run that is not "
-                      "finished: its id, when it started, its last recorded activity, whether "
-                      "it is closing), `waiting` (requests no run has taken), and the exact "
-                      "task texts `helper_task` and `take_over_task`.", self.work())
+        self.assertIn("`request_work` and `ask_state()` tell you: `running` (the unfinished "
+                      "run: id, start, last activity, closing or not), `waiting` (requests no "
+                      "run has taken), and the exact task texts `helper_task` and "
+                      "`take_over_task`.", self.work())
+
+    def test_a_refusal_of_the_ask_comes_first(self):
+        w = self.work()
+        self.assertIn("A `request_work` refusal (e.g. a document not filed) has none of what "
+                      "follows: correct the call if the filing's result gives the right ids, "
+                      "else tell whoever asked what was refused and start no helper for it.", w)
+        self.assertLess(w.index("A `request_work` refusal"), w.index("After every answer"))
 
     def test_the_desk_does_the_one_thing_that_fits(self):
         """What to do with the facts is the desk's judgment, stated once as a principle."""
@@ -330,14 +337,14 @@ class TestDesk(TempEnv):
                        "`ask_state()` once then, whatever the helper said), do the one thing "
                        "that fits.",
                        "A helper of yours is working on the run: leave it; it takes what was "
-                       "recorded, or, if the run is closing, that starts after the helper ends.",
+                       "recorded (if the run is closing, that starts after it ends).",
                        "The run's helper ended early and can be resumed: resume it and tell it "
                        "to carry on.",
                        "Nobody can continue the run (your conversation is new, or that helper "
                        "is gone): start a helper with exactly the `take_over_task`.",
-                       "Nothing is running and requests are waiting: start a helper with "
-                       "exactly the `helper_task`.",
-                       "Nothing runs and nothing waits: start nothing."):
+                       "Nothing runs and requests wait: start a helper with exactly the "
+                       "`helper_task`.",
+                       "Nothing runs or waits: start nothing."):
             self.assertIn(phrase, w, phrase)
 
     def test_a_stop_and_a_repeated_refusal_come_before_the_five(self):
@@ -357,23 +364,24 @@ class TestDesk(TempEnv):
         for phrase in ("Whoever asked always gets an answer.",
                        "The person, when they asked you directly: the `line` now, in your chat.",
                        "A colleague: one message when the work is done, saying what was posted "
-                       "in your chat; and at once, by message, when `request_work` says nothing "
-                       "was recorded or you will not start the work.",
+                       "in your chat, and one at once when nothing was recorded or you will not "
+                       "start the work.",
                        "A schedule: nobody, unless something needs the person."):
             self.assertIn(phrase, w, phrase)
 
     def test_the_early_asks_point_at_where_a_helper_cannot_be_started(self):
         self.assertIn("You start it yourself where you can (below); never ask the delegate to.",
                       flat(SKILL))
-        self.assertIn("Your reply is the ask's `line` (where you cannot start a helper, what "
-                      "that section says) and nothing else", flat(SKILL))
+        self.assertIn("Your reply is the ask's `line` (or what that section says) and nothing "
+                      "else", flat(SKILL))
+        # a quarter before the books moves the start only while no check is unfinished
+        self.assertIn("the ask moves the books' start itself, and its `line` says so (while a "
+                      "check runs, it records nothing).", flat(SKILL))
 
     def test_the_desk_says_what_happens_where_it_cannot_start_a_helper(self):
-        self.assertIn("Where you cannot start a helper (you were asked through a delegation): "
-                      "the ask is recorded; say that it will be done the next time you run the "
-                      "accounting check, and that the person can have it at once by asking you "
-                      "in your own chat. If `request_work` says nothing was recorded, say that "
-                      "instead.", self.work())
+        self.assertIn("Where you cannot start a helper (a delegation): say the ask is recorded "
+                      "and done at your next accounting check, or at once if the person asks "
+                      "you in your own chat; if nothing was recorded, say that.", self.work())
 
 
 class TestJob(TempEnv):
@@ -404,6 +412,7 @@ class TestJob(TempEnv):
         for phrase in ("call `job_next(pass_token=…)`",
                        "Keep going until `complete`; what a unit still owes comes again.",
                        "load all a unit needs in ONE `ToolSearch` `select:` call",
+                       "Pass `pass_token` to every write whose arguments include it.",
                        "A refusal that this `pass_token` is no longer the current one → "
                        "`job_next(run=<your run>)` for a new one."):
             self.assertIn(phrase, job, phrase)
@@ -420,7 +429,7 @@ class TestJob(TempEnv):
         self.assertIn("A refusal that another run is in progress: if you were doing that run, "
                       "continue it with its id; otherwise end with the refusal as your result.",
                       job)
-        self.assertIn("A refusal that no unfinished run has that id: call `job_next()` again, "
+        self.assertIn("A refusal that no unfinished run has that id: call `job_next()` again "
                       "with no run.", job)
         self.assertIn("Any other refusal of a `job_next` without `pass_token`, or an answer "
                       "that no work is waiting, or that the run is no longer the current one: "
@@ -433,8 +442,8 @@ class TestJob(TempEnv):
                       "after it one line of your own on what was posted in the chat during the "
                       "run: for each `post` or `view` unit whose send came back delivered, its "
                       "`about`; or that nothing was posted. The conversation that started you "
-                      "cannot see the chat, and decides from that line what the person still "
-                      "needs to hear.", self.the_job())
+                      "cannot see the chat; that line tells it what the person still needs to "
+                      "hear.", self.the_job())
 
     def test_messages_from_the_conversation_that_started_it(self):
         m = self.messages()

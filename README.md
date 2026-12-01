@@ -13,7 +13,8 @@ vendor by vendor, matches invoices to payments, keeps the bank ledger's notes cu
 finance specialist's desk (skill `skills/quarterly-accounting/SKILL.md`) records each ask
 with `request_work` (the operator's, one a colleague relays, or the weekly schedule's) and
 starts a helper with the task its answer gives. The helper asks `job_next` for each step
-until `complete`; the plugin makes the run's id and gives it with every answer, and the
+until `complete`; the plugin makes the run's id and every answer for a claimed run carries
+it (a take-over with nothing left to carry answers `complete` with no run), and the
 helper claims again with it after its context is summarised or it is resumed, picking up
 what a step still owed. One unfinished run owns the store; a run whose helper is gone is
 taken over by name. Each time a helper ends, the desk reads how the work stands
@@ -29,11 +30,9 @@ finished; `set_aside` closes an item of the run no other write closes (an attach
 no invoice, a row bank-feed still has).
 
 ## Requirements
-- **Casa v0.390.0 or newer.** From that version on, Casa runs the accounting work as a
-  background helper of the finance specialist's own conversation, and a schedule can send
-  its line to the finance specialist (`to: finance`). An older Casa runs the work only as a
-  job this plugin no longer declares. Casa has no minimum-version field and there is no
-  fallback.
+- **Casa v0.390.0 or newer.** The weekly check is a schedule addressed to the finance
+  specialist (`to: finance`, Install step 2), which Casa accepts from that version on.
+  Casa has no minimum-version field and there is no fallback.
 - The finance specialist ([casa-specialist-finance](https://github.com/bonzanni/casa-specialist-finance)),
   which brings bank-feed. bank-feed **0.20.0** or newer is required (it arrives with the
   specialist's v0.21.0); an older one's export is refused. The business account must be

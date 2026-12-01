@@ -182,8 +182,12 @@ class ToolLayer(StoreCase):
                        "run, job_next() and read what it says.",
                        "A task that says to take a run over gives your first call, "
                        "job_next(run=…, take_over=true), exactly.",
-                       "A refusal without a pass_token that does not name your own run, or an "
-                       "answer that no work is waiting: end with its text as your result.",
+                       "A refusal that there is no unfinished run with that id: call job_next() "
+                       "once more with no run. Any other refusal without a pass_token that does "
+                       "not name your own run, or an answer that no work is waiting: end with "
+                       "its text as your result.",
+                       "Do exactly the unit it returns: reading, probes, snapshot, erasures, "
+                       "filing, payment, mirror, view, post",
                        "keep going until `complete`; a unit left unfinished comes again",
                        "At complete, end with its text, word for word, as your result, then one "
                        "line on what was posted in the chat: the `about` of each post or view "
@@ -197,8 +201,8 @@ class ToolLayer(StoreCase):
                          {"run", "pass_token", "take_over"})
         status = " ".join(qa_server.TOOLS["job_status"]["description"].split())
         self.assertIn("never a claim", status)
-        self.assertIn("`done` once it completed (it answered `complete`, or another run took "
-                      "it over), with its closing `text`.", status)
+        self.assertIn("`done` once it completed (it answered `complete`, or a take-over closed "
+                      "it), with its closing `text`.", status)
 
     def test_the_desks_tools_describe_the_work_and_its_tasks(self):
         import qa_server, tools  # noqa: F401
@@ -206,6 +210,9 @@ class ToolLayer(StoreCase):
         for phrase in ("or when a schedule's line asks for the check",
                        "(kind=check, trigger=operator; a schedule's: trigger=cron)",
                        "before any helper starts",
+                       "(one before the books' start moves the start, no question asked, when "
+                       "no run is unfinished; while one is, nothing is recorded and the person "
+                       "asks again once the check has finished)",
                        "`running` (a run not finished: its id, started_at, last_active, "
                        "closing), `waiting` (requests no run has taken), and the exact task "
                        "texts `helper_task` and `take_over_task`.",
