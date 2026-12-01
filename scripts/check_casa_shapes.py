@@ -15,8 +15,9 @@ tg_rich.flatten: every block's text on a line of its own, a table row's cells jo
 - its only formatting is the house style's bold spans (views.bold_spans), real tables and
   numbered lists — never a field's markers read as emphasis, code, a link, a heading, a
   quote, a bullet, inline HTML, or Telegram's own ==highlight==, ||spoiler|| and [^footnote];
-- the quote Casa hands the specialist (that text under the label line, clipped by
-  chat_notes.clip at REPLY_QUOTE_CHARS) binds back to its rendering.
+- the quote Casa hands the specialist (that text as posted in Finance's own chat, where
+  Casa credits no name, clipped by chat_notes.clip at REPLY_QUOTE_CHARS) binds back to its
+  rendering.
 
 The file's first line is the generator's header; every deposit case it names must be judged
 and accepted, the accepted deposits per kind must equal its counts, every kind in
@@ -228,7 +229,8 @@ def main(path) -> int:
         if mode is None:
             bad.append((n, "neither a display expectation nor an explicit skip", rec["case"]))
             continue
-        label = rb.post_label("finance")
+        # Finance posts in its own chat, where Casa credits no name (rb.own_chat_of)
+        label = ""
         if dkind == rb.OPERATOR_MESSAGE:
             # Casa's message count, judged before the first send
             pages = tg_rich.split(rb.compose_operator_message(b["value"], label))
@@ -248,12 +250,13 @@ def main(path) -> int:
                 bad.append((n, "display differs or a formatting was produced", rec["case"]))
         if "bind" in rec and (mode == "check" or dkind == rb.OPERATOR_FILE):
             # (#44: the package note and the file too) Casa's real quote of the
-            # post, clipped as the desk context quotes it — a proposal's or a message's text with the label line
-            # composed onto it (_post_proposal, compose_operator_message), rendered; a file's
-            # caption composed under the label (compose_file_caption), shown as plain text.
+            # post, clipped as the desk context quotes it — a proposal's or a message's text as
+            # composed for the own chat (_post_proposal, compose_operator_message), rendered;
+            # a file's caption as composed for it (compose_file_caption returns the text and
+            # its entities), shown as plain text.
             # A post whose display is not promised (a legacy rendering) is not quoted
             if dkind == rb.OPERATOR_FILE:
-                raw = rb.compose_file_caption(label, b.get("caption"))
+                raw, _ = rb.compose_file_caption(label, b.get("caption"))
             elif text is not None:
                 raw = read_back(rb.compose_operator_message(text, label))[0]
             else:
@@ -264,8 +267,8 @@ def main(path) -> int:
                            clip(raw, REPLY_QUOTE_CHARS), rec["bind"]["render_id"], raw))
             quoted_kinds.add(dkind)
         # #66 (Casa v0.344.67): a card's plain pages, posted before it — each must be the
-        # page the plugin recorded, display as promised, and its quote (Casa labels every
-        # page) bind back to its own page rendering
+        # page the plugin recorded, display as promised, and its quote bind back to its own
+        # page rendering
         sent = json.loads(b["value"]).get("pages") if dkind == rb.OPERATOR_PROPOSAL else None
         promised = rec.get("page_binds") or []
         if len(promised) != len(sent or []):
