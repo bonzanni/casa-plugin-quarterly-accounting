@@ -83,12 +83,12 @@ class Completion(StoreCase):
         drv.add_payments(["2026-09-10"])                 # one Q3 payment
         drv.add_payments(["2026-10-02"])                 # booked after Q3: coverage
         with self.patch_clock(_dt("2026-10-06")):
-            drv.run_job("cccccccc-1", started_by="operator")
+            drv.run_job(started_by="operator", take_over=self.job_id)   # setUp's run is gone
             for pid, in self.conn.execute("SELECT pid FROM projections WHERE status='open'"
                                           ).fetchall():
                 self.granted(lambda c, grant, p=pid: __import__("work").leave_missing_in_tx(
                     c, [p], grant=grant))
-            units = drv.run_job("cccccccc-2", started_by="operator")
+            units = drv.run_job(started_by="operator")
         posts = [u for u in units if u["unit"] in ("view", "post")]
         self.assertEqual(len(posts), 1)
         rid = posts[0].get("render_id") or posts[0]["render_ids"][0]   # #93: plain, no tap

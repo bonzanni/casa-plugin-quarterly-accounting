@@ -7,7 +7,6 @@ import json
 from tests._base import StoreCase
 from tests.sim_job import JobDriver
 
-A = "aaaaaaaa-1"
 
 
 class HandoverVerdicts(StoreCase):
@@ -45,13 +44,13 @@ class RestoreMidPass(StoreCase):
         is imported or remembered, and the pass stops."""
         import asks, db, job, version
         asks.request_work(self.conn, "check", "operator")
-        self.drive(A, stop_before="snapshot")             # read once, not imported
+        self.drive(stop_before="snapshot")             # read once, not imported
         bf = self.drv.bf
         remembered = self.conn.execute("SELECT ledger_generation FROM binding").fetchone()[0]
         bf.call("tag_transaction", row_ids=[bf.rows()[0]["row_id"]], tags=["acct::open"],
                 workflow=version.WORKFLOW, expected_generation=bf.generation())
         bf.call("restore_backup", backup_id=bf.registered()[version.WORKFLOW])
-        t = self.drv.claim(A)                             # the next claim reads again
+        t = self.drv.claim_again()                       # the next claim reads again
         u = job.next_unit(self.conn, t)
         self.assertEqual(u["unit"], "probes")
         self.drv.do(u, t)
@@ -63,7 +62,7 @@ class RestoreMidPass(StoreCase):
         self.assertEqual(self.conn.execute("SELECT ledger_generation FROM binding"
                                            ).fetchone()[0], remembered)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM snapshots").fetchone()[0], 0)
-        units = self.drv._loop(A)                         # the pass stops; its message, then
+        units = self.drv._loop()                         # the pass stops; its message, then
         self.assertEqual([x["unit"] for x in units], ["post", "complete"])   # #93: plain
         self.assertIsNone(job.live_job_pass(self.conn))
         r = self.conn.execute("SELECT state, outcome FROM work_requests").fetchone()

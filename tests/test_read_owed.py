@@ -46,7 +46,7 @@ class ReadOwed(StoreCase):
             return real_tool(name, args)
         drv._tool = tool
         drv.interrupt_at = 80
-        drv.run_job("eeee0001-01")
+        drv.run_job()
         self.assertEqual(len(cut), 1)
         self.assertEqual(_status(self.conn), {"matched": 1})
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents WHERE read_at IS"

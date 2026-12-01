@@ -9,7 +9,7 @@ from tests._base import StoreCase
 from tests.sim_job import JobDriver
 import views  # noqa: E402
 
-A, B, C, D = "aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3", "dddddddd-4"
+
 DEAD_LINK = "HTTP 404 not_found; cached data unchanged"      # A dead bank link
 # issue #47: a finished run completes with what it checked (cards.checked_line); 0.11.2:
 # after a delivered end card, job.CARD_POSTED
@@ -33,7 +33,7 @@ class FailedSync(StoreCase):
         (bank_through after A, B's clock, B's units)."""
         import asks, db
         asks.request_work(self.conn, "check", "operator")
-        self.drv.run_job(A)                               # a good sync: checked through today
+        self.drv.run_job()                               # a good sync: checked through today
         first = self.conn.execute("SELECT bank_through FROM snapshots ORDER BY snapshot_id"
                                   " DESC LIMIT 1").fetchone()[0]
         self.assertIsNotNone(first)
@@ -42,7 +42,7 @@ class FailedSync(StoreCase):
             self.drv.add_payments(["2026-09-20"])        # rows bank-feed holds in its cache
             self.drv.fail_next_sync(DEAD_LINK)
             asks.request_work(self.conn, "check", "operator")
-            units = self.drv.run_job(B)
+            units = self.drv.run_job()
         return first, later, units
 
     def test_a_failed_sync_imports_and_works_with_bank_through_unchanged(self):
@@ -66,7 +66,7 @@ class FailedSync(StoreCase):
         self.assertEqual(snaps[-1]["bank_through"], first)  # not advanced
         self.assertNotEqual(first, later.strftime("%Y-%m-%d"))
         decided = self.conn.execute("SELECT count(*) FROM run_work WHERE job_id=? AND"
-                                    " outcome='missing'", (B,)).fetchone()[0]
+                                    " outcome='missing'", (self.drv.run,)).fetchone()[0]
         self.assertEqual(decided, 3)                        # the cached rows were worked
         self.assertRegex(units[-1]["text"], FINISHED_RE)
         self.assertEqual(units[-1]["progress"]["summary"], "All accounting work done")
@@ -106,49 +106,51 @@ class RunEnd(StoreCase):
         drv = JobDriver(self)
         drv.no_bank_tools()
         asks.request_work(self.conn, "check", "operator")
-        units = drv.run_job(A)
+        units = drv.run_job()
         last = units[-1]
         self.assertEqual(last["unit"], "complete")
         self.assertEqual(last["text"], NO_TOOLS)
         self.assertEqual(last["progress"]["summary"], NO_TOOLS)
-        self.assertEqual(job.status(self.conn, A), {"done": True, "text": NO_TOOLS})
+        self.assertEqual(job.status(self.conn, drv.run), {"done": True, "text": NO_TOOLS})
         self.assert_operator_text(NO_TOOLS)
 
     def test_an_all_finished_run_keeps_the_old_texts(self):
         import asks, job
         drv = JobDriver(self)
         asks.request_work(self.conn, "check", "operator")
-        last = drv.run_job(A)[-1]
+        last = drv.run_job()[-1]
         self.assertRegex(last["text"], FINISHED_RE)
         self.assertEqual(last["progress"]["summary"], "All accounting work done")
-        self.assertEqual(job.status(self.conn, A), {"done": True, "text": last["text"]})
+        self.assertEqual(job.status(self.conn, drv.run),
+                         {"done": True, "text": last["text"]})
 
     def test_another_runs_stop_is_not_this_runs(self):
         import asks, job
         drv = JobDriver(self)
         drv.no_bank_tools()
         asks.request_work(self.conn, "check", "operator")
-        drv.run_job(A)                                    # A's pass stopped
+        drv.run_job()                                    # A's pass stopped
+        a = drv.run
         drv._no_tools = False
         asks.request_work(self.conn, "check", "operator")
-        last = drv.run_job(B)[-1]                          # B's pass finished
+        last = drv.run_job()[-1]                          # B's pass finished
         self.assertRegex(last["text"], FINISHED_RE)
         self.assertEqual(last["progress"]["summary"], "All accounting work done")
-        self.assertEqual(job.status(self.conn, B)["text"], last["text"])
-        self.assertEqual(job.status(self.conn, A)["text"], NO_TOOLS)
+        self.assertEqual(job.status(self.conn, drv.run)["text"], last["text"])
+        self.assertEqual(job.status(self.conn, a)["text"], NO_TOOLS)
 
     def test_an_interrupted_pass_is_named(self):
         import db, job, loop
-        t = job.claim(self.conn, A)                        # the run's one pass
+        t, a = self.claim_run()                            # the run's one pass
         with db.tx(self.conn):
             loop.end_pass(self.conn, t, "interrupted", {})
-        text = job.run_end(self.conn, A)[0]
+        text = job.run_end(self.conn, a)[0]
         self.assertEqual(text, "Accounting check interrupted before it finished.")
         self.assert_operator_text(text)
-        u = job.next_unit(self.conn, job.claim(self.conn, A))
+        u = job.next_unit(self.conn, job.claim(self.conn, a)[0])
         self.assertEqual((u["unit"], u["text"], u["progress"]["summary"]),
                          ("complete", text, text))
-        self.assertEqual(job.status(self.conn, A), {"done": True, "text": text})
+        self.assertEqual(job.status(self.conn, a), {"done": True, "text": text})
 
     def test_an_interrupted_check_says_how_far_it_got(self):
         import job
@@ -159,7 +161,7 @@ class RunEnd(StoreCase):
         import db, job, loop
         rep = {"stopped_reason": "x " * 400 + "\nsecond line"}
         self.assertNotIn("\n", job._end_line("stopped", rep))
-        t = job.claim(self.conn, A)
+        t, a = self.claim_run()
         with db.tx(self.conn):
             loop.end_pass(self.conn, t, "stopped", rep)
-        self.assert_operator_text(job.run_end(self.conn, A)[0])
+        self.assert_operator_text(job.run_end(self.conn, a)[0])

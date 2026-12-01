@@ -124,8 +124,8 @@ def settle_taken(conn, pass_id, outcome) -> None:
 
 
 def requeue_taken(conn, pass_id) -> None:
-    """A run interrupted by another job's claim: the requests its pass took are queued
-    again, for the interrupting run's pass (job.claim)."""
+    """A run another run takes over: the requests its pass took are queued again, for the
+    pass of the run that replaces it (job.claim)."""
     assert conn.in_transaction
     conn.execute("UPDATE work_requests SET state='queued', pass_id=NULL WHERE pass_id=? AND"
                  " state='taken'", (pass_id,))

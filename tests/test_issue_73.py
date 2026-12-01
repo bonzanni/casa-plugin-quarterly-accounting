@@ -16,7 +16,7 @@ class Redated(StoreCase):
         self.nos = [self.drv.pay_once("LINKEDIN", 5784, f"2026-{m:02d}-15")
                     for m in range(4, 10)]
         with self.patch_clock(NOW):
-            self.drv.run_job("aaaaaaaa-1")
+            self.drv.run_job()
 
     def _april_invoice(self):
         import documents
@@ -40,7 +40,7 @@ class Redated(StoreCase):
         import documents
         doc = self._april_invoice()
         apr, sep = self.drv.pid_of(self.nos[0]), self.drv.pid_of(self.nos[-1])
-        self.drv.claim("cccccccc-3")
+        self.drv.claim()
         self._pair("pair", apr, doc, "2026-04-15")
         self.assertEqual(self._holders(doc), [apr])
         out = documents.update_document_metadata(self.conn, doc, document_date="2026-09-15")
@@ -58,7 +58,7 @@ class Redated(StoreCase):
         import documents
         doc = self._april_invoice()
         apr = self.drv.pid_of(self.nos[0])
-        self.drv.claim("cccccccc-3")
+        self.drv.claim()
         self._pair("propose", apr, doc, "2026-04-15")
         out = documents.update_document_metadata(self.conn, doc, document_date="2026-04-20")
         self.assertEqual(self._holders(doc), [apr])
@@ -83,16 +83,16 @@ class Redated(StoreCase):
         import documents
         doc = self._april_invoice()
         apr, sep = self.drv.pid_of(self.nos[0]), self.drv.pid_of(self.nos[-1])
-        self.drv.claim("cccccccc-3")
+        self.drv.claim()
         self._pair("pair", apr, doc, "2026-04-15")
         documents.update_document_metadata(self.conn, doc, document_date="2026-09-15")
         self.drv.printed[doc]["document_date"] = "2026-09-15"
         import asks
         asks.request_work(self.conn, "handover", "operator", doc_ids=[doc])
         with self.patch_clock(NOW):
-            self.drv.run_job("dddddddd-4")
+            self.drv.run_job(take_over=self.drv.run)     # the run that paired it is gone
         self.assertEqual(self._holders(doc), [sep])
-        self.assertIn("15 Sep", untag(self.drv.posted_end("dddddddd-4")["text"]))
+        self.assertIn("15 Sep", untag(self.drv.posted_end()["text"]))
 
     def test_a_reading_of_amount_and_date_together_is_judged_on_the_new_date(self):
         """A job proposal made on a wrong date (as before 0.11.8), corrected in
@@ -101,7 +101,7 @@ class Redated(StoreCase):
         doc = self.drv.file_unread("5004871233", "LinkedIn", 5784, document_date="2026-04-15")
         documents.update_document_metadata(self.conn, doc, document_date="2026-04-15")
         sep = self.drv.pid_of(self.nos[-1])
-        self.drv.claim("cccccccc-3")
+        self.drv.claim()
         real = loop.in_window
         loop.in_window = lambda row, day: True              # as 0.11.7 allowed it
         try:

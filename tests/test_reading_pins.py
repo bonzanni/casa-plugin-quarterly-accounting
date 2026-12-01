@@ -7,8 +7,6 @@ import os
 from tests._base import StoreCase
 from tests.fakebroker import FakeBroker, arguments_ok
 
-A, B = "aaaaaaaa-1", "bbbbbbbb-2"
-
 
 class _Q3(StoreCase):
     def setUp(self):
@@ -132,7 +130,7 @@ class PostOnce(StoreCase):
         with db.tx(self.conn):
             self.conn.execute("UPDATE deliveries SET lease_at=? WHERE delivery_id=?",
                               (lapsed, did))
-        job.claim(self.conn, B)
+        self.claim_run()
         self.assertEqual(self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
                                            (did,)).fetchone()[0], "uncertain")
         self.assertIn("package-uncertain", [r[0] for r in self.conn.execute(
@@ -231,7 +229,7 @@ class PostedSendLeftThePlugin(StoreCase):
         with FakeBroker() as b:
             qa_server.TOOLS["post_package"]["fn"]({"delivery_id": did})
             # the turn dies before record_delivery; a new run starts within the lease
-            self.drive(B, deliver=True)
+            self.drive(deliver=True)
         self.assertEqual(sum(1 for d in b.deposits if d["slot"] == "package"), 1)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM deliveries").fetchone()[0], 1)
         self.assertEqual(self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
@@ -242,7 +240,7 @@ class PostedSendLeftThePlugin(StoreCase):
         did = self.staged_package()
         with FakeBroker():
             qa_server.TOOLS["post_package"]["fn"]({"delivery_id": did})
-        job.claim(self.conn, B)
+        self.claim_run()
         out = delivery.record_delivery(self.conn, delivery_id=did, outcome="delivered")
         self.assertEqual(out["status"], "delivered")
 

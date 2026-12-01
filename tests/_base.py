@@ -78,17 +78,19 @@ class StoreCase(TempEnv):
         with db.tx(self.conn):
             return fn(self.conn, *args, grant=self.grant(), **kw)
 
-    def run_job_to_complete(self, job_id, started_by="operator") -> list:
-        """Job run `job_id`, driven by the simple-loop simulator (tests/sim_job.py) from its
-        claim until `complete`. Binds the account and builds the driver on first use."""
-        return self.drive(job_id, started_by=started_by)
+    def run_job_to_complete(self, *, started_by="operator") -> list:
+        """A new run, driven by the simple-loop simulator (tests/sim_job.py) from its claim
+        until `complete`. Binds the account and builds the driver on first use. The run's
+        id is self.job_id."""
+        return self.drive(started_by=started_by)
 
-    def drive(self, job_id, deliver=True, bank_tools=True, stop_before=None,
-              started_by="operator") -> list:
-        """Job run `job_id` through the simulator: `deliver` — each posted rendering's
-        receipt arrives and is marked; `bank_tools=False` — the probes find no bank-feed
-        tools; `stop_before` — return when a unit of that kind is handed out (not done).
-        The units handed out."""
+    def drive(self, *, deliver=True, bank_tools=True, stop_before=None,
+              started_by="operator", take_over=None) -> list:
+        """A new run through the simulator (its id: self.job_id): `deliver` — each posted
+        rendering's receipt arrives and is marked; `bank_tools=False` — the probes find no
+        bank-feed tools; `stop_before` — return when a unit of that kind is handed out (not
+        done); `take_over` — the id of the unfinished run it replaces. The units handed
+        out."""
         if getattr(self, "_job_driver", None) is None:
             from tests.sim_job import JobDriver
             if self.conn.execute("SELECT 1 FROM binding").fetchone() is None:
@@ -101,9 +103,11 @@ class StoreCase(TempEnv):
         else:
             drv._no_tools = False
         if stop_before is None:
-            return drv.run_job(job_id, started_by)
-        import job
-        drv.claim(job_id, started_by)
+            units = drv.run_job(started_by=started_by, take_over=take_over)
+            self.job_id = drv.run
+            return units
+        drv.claim(started_by=started_by, take_over=take_over)
+        self.job_id = drv.run
         units = []
         for _ in range(200):
             u = drv.next()
@@ -286,9 +290,9 @@ class StoreCase(TempEnv):
     def pass_(self, trigger="operator", generation=0, registered=None, accounts=None,
               instance=None):
         """run_claim's alias for the tests written before the simple loop: end any live pass
-        (end_live_pass), claim a new run (`trigger` "cron" starts it scheduled) with its
-        four probes, and hand its pass an acquisition with the bank_sync probe recorded for
-        it (self.acq), so an import under the token is the run's own read. Returns the
+        (end_live_pass), claim a new run (`trigger` "cron": a schedule's) with its four
+        probes, and hand its pass an acquisition with the bank_sync probe recorded for it
+        (self.acq), so an import under the token is the run's own read. Returns the
         token."""
         import loop
         self.end_live_pass()
@@ -301,21 +305,36 @@ class StoreCase(TempEnv):
         passes.record_probe(self.conn, token, "bank_sync", True, acq=self.acq)
         return token
 
-    _runs = 0
+    def claim_run(self, trigger="cron") -> tuple:
+        """The desk's ask and a helper's first claim, nothing more: a check recorded with
+        `trigger` when no request is waiting, then job.claim with no run. An unfinished run
+        left by an earlier claim of the test is taken over by name, and what its pass had
+        taken carries over. Returns (token, run id)."""
+        import asks, job
+        if self.conn.execute("SELECT 1 FROM work_requests WHERE state IN ('queued', 'taken')"
+                             ).fetchone() is None:
+            asks.request_work(self.conn, "check", trigger)
+        cur = job.current_run(self.conn)
+        if cur is None:
+            return job.claim(self.conn)
+        return job.claim(self.conn, cur["run"], take_over=True)
 
     def run_claim(self, started_by="operator", instance=None, generation=0, job_id=None,
                   registered=None, accounts=None):
-        """A job run as the real cursor makes one: job.claim's claim, the run's pass under
-        the claim's token, its runs row, and the four probes a run records first (the
-        ledger probe carries `instance`). Sets self.job_id, self.token, self.pass_id and
-        returns the token. Every new test of this plan starts its run here; none inserts
-        into claims, runs or run_work itself (work_rows below is the one exception).
+        """A job run as the real cursor makes one: the desk's ask (a check, the operator's
+        or — any other `started_by` — a schedule's, when the test recorded none), job.claim's
+        claim (claim_run), the run's pass under the claim's token, its runs row, and the
+        four probes a run records first (the ledger probe carries `instance`). `job_id`: the
+        id of the test's unfinished run, which claims again instead. Sets self.job_id,
+        self.token, self.pass_id and returns the token. No test inserts into claims, runs
+        or run_work itself (work_rows below is the one exception).
         `registered` and `accounts`: the ledger probe's registrations and the accounts the
         bank_accounts probe lists (default: the bound account)."""
         import job, passes
-        StoreCase._runs += 1
-        job_id = job_id or "%08x-0000-4000-8000-%012x" % (StoreCase._runs, id(self) % 10**12)
-        token = job.claim(self.conn, job_id, started_by=f"Started by: {started_by}")
+        if job_id is not None:
+            token, job_id = job.claim(self.conn, job_id)
+        else:
+            token, job_id = self.claim_run("operator" if started_by == "operator" else "cron")
         run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (job_id,)).fetchone()
         m = self.conn.execute("SELECT * FROM pass_marker WHERE id=1").fetchone()
         # job.claim makes the run and starts its one pass

@@ -23,22 +23,22 @@ class MirrorKeepsItsAck(StoreCase):
         for i in range(83):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"INV-{i + 1}")
         drv.interrupt_at = INTERRUPT_AT
-        units = drv.run_job("d4d4d4d4-a1")
+        units = drv.run_job()
         self.assertEqual(drv.interruptions, len(drv.segment_calls) - 1)      # no budget
         self.assertLessEqual(max(drv.segment_calls), INTERRUPT_AT, drv.segment_calls)
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 83})
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_mirror WHERE"
-                                           " job_id='d4d4d4d4-a1' AND state<>'done'"
-                                           ).fetchone()[0], 0)
+                                           " job_id=? AND state<>'done'",
+                                           (drv.run,)).fetchone()[0], 0)
         self.assertIsNotNone(self.conn.execute(
-            "SELECT completed_at FROM runs WHERE job_id='d4d4d4d4-a1'").fetchone()[0])
+            "SELECT completed_at FROM runs WHERE job_id=?", (drv.run,)).fetchone()[0])
         mirrors = [u for u in units if u["unit"] == "mirror"]
         self.assertGreater(len(mirrors), 1)                   # the mirror spans segments
         for u in mirrors:                                     # a chunk at most
             self.assertLessEqual(len(u["calls"]), loop.MIRROR_CALLS)
-        again = drv.run_job("d4d4d4d4-a2", started_by="scheduled")
+        again = drv.run_job(started_by="scheduled")
         self.assertEqual(sum(len(u["calls"]) for u in again if u["unit"] == "mirror"), 0)
 
 
@@ -59,7 +59,7 @@ class FilingComparesExactRefs(StoreCase):
                           ref=self.long_ref(i))
         self.assertGreater(len(self.long_ref(0)), 200)
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d4d4d4d4-b1")
+        drv.run_job()
         self.assertEqual(drv.interruptions, len(drv.segment_calls) - 1)   # no budget
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents").fetchone()[0], 60)
         self.assertEqual(sorted(r[0] for r in self.conn.execute(
@@ -67,14 +67,14 @@ class FilingComparesExactRefs(StoreCase):
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 60})
-        run = self.conn.execute("SELECT * FROM runs WHERE job_id='d4d4d4d4-b1'").fetchone()
+        run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (drv.run,)).fetchone()
         self.assertIsNotNone(run["completed_at"])
         self.assertFalse(run["partial"])
 
     def test_the_gmail_probe_answers_the_exact_unfiled_refs_in_order(self):
         drv = JobDriver(self, payments=1)
         refs = [self.long_ref(i) for i in range(30)]
-        drv.to_unit("d4d4d4d4-b2", "filing")
+        drv.to_unit("filing")
         doc = self.doc()                                    # filed and read
         with db.tx(self.conn):
             for r in refs[:3]:                              # filed already

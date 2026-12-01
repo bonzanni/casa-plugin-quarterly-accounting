@@ -409,7 +409,8 @@ class TestArgumentTypes(ToolCase):
         # last_built; #22: + dates_unread; the job's tools take the old step flags' place;
         # - set_exemption's exempt; - the unread-dates
         # listing's flag, - the sweep's not-found flag
-        self.assertEqual(len(bools), 13, bools)       # #94: + show_view's package
+        self.assertEqual(len(bools), 14, bools)       # #94: + show_view's package;
+                                                      # + job_next's take_over
         for n, k in bools:
             res = _tool(n, **{k: "false"})
             text = res["content"][0]["text"]

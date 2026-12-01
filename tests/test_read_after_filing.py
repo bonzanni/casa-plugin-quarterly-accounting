@@ -12,23 +12,23 @@ class ReadingUnderPathScope(StoreCase):
         super().setUp()
         self.bind()
 
-    def quarter(self, n, job_id, mode):
+    def quarter(self, n, mode):
         drv = JobDriver(self, payments=n)
         for i in range(n):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"ZAP-{i + 1}")
         drv.read_mode = mode
         drv.interrupt_at = 80
-        drv.run_job(job_id)
+        drv.run_job()
         return drv, dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall())
 
     def test_reading_a_download_first_is_denied_and_loses_the_invoices(self):
-        drv, statuses = self.quarter(6, "c7c7c7c7-01", "handoff")
+        drv, statuses = self.quarter(6, "handoff")
         self.assertFalse(any(p.startswith(drv.SESSION) for p in drv.reads))
         self.assertNotIn("matched", statuses)                     # every invoice set aside
 
     def test_filed_then_read_through_read_document_matches_and_never_reads_a_download(self):
-        drv, statuses = self.quarter(30, "c7c7c7c7-02", "store")
+        drv, statuses = self.quarter(30, "store")
         self.assertEqual(statuses, {"matched": 30})
         self.assertTrue(drv.reads)
         self.assertTrue(all(p.startswith(drv.SESSION) for p in drv.reads), drv.reads[:3])
@@ -48,7 +48,7 @@ class ReadingUnderPathScope(StoreCase):
             return real(path)
         drv._read = cut_first_read
         drv.interrupt_at = 80
-        units = drv.run_job("c7c7c7c7-03")
+        units = drv.run_job()
         self.assertEqual(len(cut), 1)
         self.assertTrue(any(c.get("unread") for u in units if u["unit"] == "payment"
                             for c in u["candidates"]))

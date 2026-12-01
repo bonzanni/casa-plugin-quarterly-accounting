@@ -531,7 +531,7 @@ class TestKeptDeliveryGuards(StoreCase):
     def test_a_recovered_send_takes_only_the_evidence_of_its_delivery(self):
         import job
         did = self.staged_package(lapsed=True)
-        job.claim(self.conn, "abcdef01-0000-4000-8000-0000000000aa")   # recovers it
+        self.claim_run()                             # a run's claim recovers it
         r = self.conn.execute("SELECT status, withdrawn_at FROM deliveries WHERE"
                               " delivery_id=?", (did,)).fetchone()
         self.assertEqual(r["status"], "uncertain")

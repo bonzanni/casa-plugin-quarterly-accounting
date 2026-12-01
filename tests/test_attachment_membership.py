@@ -12,10 +12,10 @@ class OneMembershipAcrossRuns(StoreCase):
         super().setUp()
         self.bind()
 
-    def delivered(self, jid):
+    def delivered(self, run):
         return self.conn.execute("SELECT count(*) FROM renders r JOIN runs u ON"
                                  " u.end_render_id=r.render_id WHERE u.job_id=? AND"
-                                 " r.delivered_at IS NOT NULL", (jid,)).fetchone()[0]
+                                 " r.delivered_at IS NOT NULL", (run,)).fetchone()[0]
 
     def test_two_runs_the_old_invoices_first(self):
         """Run 1: 40 Zapier payments and invoices matched. Then 43 more of each; the
@@ -25,7 +25,7 @@ class OneMembershipAcrossRuns(StoreCase):
         for i in range(40):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"INV-{i + 1}")
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d5d5d5d5-a1")
+        drv.run_job()
         self.assertEqual(self.conn.execute("SELECT count(*) FROM projections WHERE"
                                            " status='matched'").fetchone()[0], 40)
         drv.add_payments([drv.DATES[i % 3] for i in range(40, 83)])
@@ -33,7 +33,7 @@ class OneMembershipAcrossRuns(StoreCase):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"INV-{i + 1}")
         before, earlier = len(drv.ingested), drv.interruptions
         old = {m["ref"] for m in drv.gmail.messages[:40]}
-        drv.run_job("d5d5d5d5-a2")
+        drv.run_job()
         again = drv.ingested[before:]
         self.assertFalse(old & set(again))                      # no old one again
         # each new one filed; one an interruption parted from its reading is filed again
@@ -43,11 +43,11 @@ class OneMembershipAcrossRuns(StoreCase):
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 83})
-        run = self.conn.execute("SELECT * FROM runs WHERE job_id='d5d5d5d5-a2'").fetchone()
+        run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (drv.run,)).fetchone()
         self.assertIsNotNone(run["completed_at"])
         self.assertFalse(run["partial"])
-        self.assertEqual(self.delivered("d5d5d5d5-a2"), 1)          # one end message
-        again = drv.run_job("d5d5d5d5-a3", started_by="scheduled")
+        self.assertEqual(self.delivered(drv.run), 1)          # one end message
+        again = drv.run_job(started_by="scheduled")
         self.assertEqual(sum(len(u["calls"]) for u in again if u["unit"] == "mirror"), 0)
 
     def test_a_ref_filed_in_an_earlier_run_is_not_offered_again(self):
@@ -56,11 +56,11 @@ class OneMembershipAcrossRuns(StoreCase):
         drv = JobDriver(self, payments=2)
         own = drv.gmail.own(1000, day=drv.DATES[0], number="OWN-1")
         drv.gmail.invoice("Zapier", 2000, "EUR", drv.DATES[1], "INV-2")
-        drv.run_job("d5d5d5d5-b1")
+        drv.run_job()
         vendor_ref = drv.gmail.messages[0]["ref"]
         self.assertEqual(sorted(r[0] for r in self.conn.execute(
             "SELECT ref FROM operator_refs")), sorted([own, vendor_ref]))
-        drv.to_unit("d5d5d5d5-b2", "filing")
+        drv.to_unit("filing")
         out = drv._tool("record_probe", dict(pass_token=drv.token, kind="gmail", ok=True,
                                              data={"refs": ["new-msg:att-1", own, vendor_ref]}))
         self.assertEqual((out["files"], out["files_total"]), (["new-msg:att-1"], 1))
@@ -72,7 +72,7 @@ class OneMembershipAcrossRuns(StoreCase):
         not name is offered."""
         import db
         drv = JobDriver(self, payments=1)
-        drv.to_unit("d5d5d5d5-c1", "filing")
+        drv.to_unit("filing")
         doc = drv.file_document(vendor="Zapier", amount_minor=1000)
         with db.tx(self.conn):
             self.conn.execute("UPDATE documents SET source_ref='legacy-msg' WHERE doc_id=?",
@@ -91,7 +91,7 @@ class OneMembershipAcrossRuns(StoreCase):
                                    message=drv.gmail.messages[0]["id"])
         self.assertEqual(first.split(":")[0], second.split(":")[0])   # one email
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d5d5d5d5-d1")
+        drv.run_job()
         self.assertEqual(sorted(r[0] for r in self.conn.execute(
             "SELECT source_ref FROM documents")), sorted([first, second]))
         self.assertEqual(dict(self.conn.execute(

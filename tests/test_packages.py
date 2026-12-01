@@ -6,8 +6,6 @@ import json
 from tests._base import StoreCase
 from tests.fakebroker import FakeBroker
 
-A = "aaaaaaaa-1"
-
 
 class Packages(StoreCase):
     def test_a_refused_filename_settles_the_send_and_says_so(self):

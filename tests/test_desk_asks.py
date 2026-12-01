@@ -15,7 +15,7 @@ class Asks(StoreCase):
     def test_ask_state_queued_without_a_live_run_says_busy_just_now(self):
         import asks, db, job
         r = asks.request_work(self.conn, "check", "operator")
-        self.run_job_to_complete("aaaaaaaa-1")       # a run that answered complete
+        self.run_job_to_complete()       # a run that answered complete
         r2 = asks.request_work(self.conn, "check", "operator")
         s = asks.ask_state(self.conn, "work", r2["request_id"])
         self.assertEqual((s["state"], s["live_run"]), ("queued", False))
@@ -24,7 +24,7 @@ class Asks(StoreCase):
     def test_ask_state_with_a_live_run_says_the_asks_line(self):
         import asks, job
         r = asks.request_work(self.conn, "check", "operator")
-        job.claim(self.conn, "aaaaaaaa-1")            # a live run, not complete
+        job.claim(self.conn)                          # a live run, not complete
         r2 = asks.request_work(self.conn, "check", "operator")
         s = asks.ask_state(self.conn, "work", r2["request_id"])
         self.assertTrue(s["live_run"])
@@ -35,12 +35,12 @@ class Asks(StoreCase):
         `complete` (runs.completed_at) — never for a live run; it stamps nothing itself."""
         import asks, job
         self.bind()
-        job.claim(self.conn, "aaaaaaaa-1")
-        self.assertFalse(job.status(self.conn, "aaaaaaaa-1")["done"])
+        _, live = self.claim_run()
+        self.assertFalse(job.status(self.conn, live)["done"])
         self.assertIsNone(self.conn.execute("SELECT completed_at FROM runs WHERE job_id=?",
-                                            ("aaaaaaaa-1",)).fetchone()[0])
-        self.run_job_to_complete("bbbbbbbb-2")
-        out = job.status(self.conn, "bbbbbbbb-2")
+                                            (live,)).fetchone()[0])
+        self.drive(take_over=live)
+        out = job.status(self.conn, self.job_id)
         self.assertTrue(out["done"])
         # #47; 0.11.2: job.CARD_POSTED after a delivered end card
         self.assertRegex(out["text"], r"^Q\d \d{4} checked: |^Nothing to check |"

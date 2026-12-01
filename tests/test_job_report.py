@@ -8,8 +8,6 @@ import json
 
 from tests._base import StoreCase
 
-A, B, C, D = "aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3", "dddddddd-4"
-
 
 class Report(StoreCase):
     def test_the_answer_is_deliverable_text_by_text(self):
@@ -25,7 +23,7 @@ class Report(StoreCase):
 class StoppedResult(StoreCase):
     def test_a_stop_without_a_reason_says_only_that(self):
         import db, job, loop
-        t = job.claim(self.conn, A)
+        t, _ = self.claim_run()
         with db.tx(self.conn):
             loop.end_pass(self.conn, t, "stopped", {})
         u = job.next_unit(self.conn, t)
@@ -35,7 +33,7 @@ class StoppedResult(StoreCase):
         """A scheduled run with nothing to say posts nothing; its
         request is done and reported at the pass's end."""
         import db, job, loop
-        t = job.claim(self.conn, A)                   # the implicit cron check, taken
+        t, _ = self.claim_run("cron")                 # the schedule's check, taken
         with db.tx(self.conn):
             loop.end_pass(self.conn, t, "complete")
         self.assertEqual(job.next_unit(self.conn, t)["unit"], "complete")

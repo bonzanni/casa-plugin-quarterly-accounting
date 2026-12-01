@@ -6,8 +6,6 @@ from tests._base import StoreCase
 from tests.fakebroker import FakeBroker
 import views
 
-A = "aaaaaaaa-1"
-
 
 LABEL = "\U0001f4ca Alex"        # Casa's label line: compose_operator_message / compose_file_caption
 

@@ -53,7 +53,7 @@ class Quarter(StoreCase):
         self.bind()
         self.drv = JobDriver(self, payments=0)
         self.rows = self.drv.quarter_fixture()
-        self.units = self.drv.run_job("eeeeeeee-1", started_by="operator")
+        self.units = self.drv.run_job(started_by="operator")
 
     def buckets(self):
         import cards
@@ -65,9 +65,9 @@ class Quarter(StoreCase):
                 out[d["pid"]] = name
         return out
 
-    def end_text(self, job_id):
+    def end_text(self, run):
         end = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
-                                (job_id,)).fetchone()[0]
+                                (run,)).fetchone()[0]
         return self.conn.execute("SELECT text FROM renders WHERE render_id=?",
                                  (end,)).fetchone()[0]
 
@@ -77,8 +77,8 @@ class Quarter(StoreCase):
         want = {1: "matched", 2: "matched", 3: "proposed", 4: "missing", 5: "matched",
                 6: "not_needed", 7: "pending", 8: "not_needed", 9: "matched"}
         self.assertEqual({self.rows[r]: b for r, b in want.items()}, got)
-        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id="
-                                           "'eeeeeeee-1'").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id=?",
+                                           (self.drv.run,)).fetchone()[0], 0)
         self.assertEqual(self.units[-1]["unit"], "complete")
 
     def test_the_exact_fit_on_file_needed_no_search(self):
@@ -114,7 +114,7 @@ class Quarter(StoreCase):
         bank = _bank_writes(self.drv.bf)
         self.assertTrue(bank[0] and bank[1])
         seq = _log_seq(self.conn)
-        units = self.drv.run_job("eeeeeeee-2", started_by="operator")
+        units = self.drv.run_job(started_by="operator")
         self.assertEqual(units[-1]["unit"], "complete")
         self.assertEqual(_mirror_calls(units), [])
         self.assertEqual(_log_seq(self.conn), seq)
@@ -129,13 +129,13 @@ class Quarter(StoreCase):
         adobe, twilio = self.rows[1], self.rows[4]
         revs = (self.rev(adobe), self.rev(twilio))
         seq = _log_seq(self.conn)
-        units = self.drv.run_job("eeeeeeee-7", started_by="operator")
+        units = self.drv.run_job(started_by="operator")
         vendors = [u["vendor"] for u in units if u["unit"] == "payment"]
         self.assertEqual(vendors, ["Twilio"])               # re-decided, missing again
         held = self.conn.execute("SELECT m.doc_id, d.document_date FROM projections p JOIN"
                                  " matches m ON m.match_id=p.current_match JOIN documents d"
                                  " ON d.doc_id=m.doc_id WHERE p.pid=?", (adobe,)).fetchone()
-        tok = self.drv.claim("eeeeeeee-9")
+        tok = self.drv.claim()
         out = qa_server.TOOLS["decide"]["fn"]({"pass_token": tok, "entries": [
             {"pid": adobe, "outcome": "match", "doc_id": held[0], "document_date": held[1],
              "expected_revision": self.rev(adobe)}]})
@@ -149,18 +149,18 @@ class Quarter(StoreCase):
                                    (figma,)).fetchone()[0]
         self.assertEqual([t for t in self.drv.bf.tags(row_id) if t.startswith("acct::")], [])
         self.assertFalse([n for n in self.drv.bf.notes(row_id) if n.startswith("Accounting")])
-        self.assertIn("1 waiting on the bank", self.end_text("eeeeeeee-1"))
+        self.assertIn("1 waiting on the bank", self.end_text(self.drv.run))
         import loop
         self.assertFalse(loop.complete(self.conn, "2026-Q3"))
         self.drv.book(row_no=7)                         # a later fetch books the row
-        self.drv.run_job("eeeeeeee-6", started_by="operator")
+        self.drv.run_job(started_by="operator")
         self.assertEqual(self.buckets()[self.drv.pid_of(7)], "missing")
         row_id = self.conn.execute("SELECT dest_row_id FROM projections WHERE pid=?",
                                    (self.drv.pid_of(7),)).fetchone()[0]
         self.assertIn("acct::open", self.drv.bf.tags(row_id))
         self.assertEqual(self.drv.bf.notes(row_id)[-1],
                          "Accounting: invoice missing (quarterly check)")
-        self.assertNotIn("pending", self.end_text("eeeeeeee-6"))
+        self.assertNotIn("pending", self.end_text(self.drv.run))
 
     def test_a_stale_hint_falls_back_to_the_plain_search(self):
         """The hint's sender changed; the hinted search finds nothing, the plain
@@ -171,7 +171,7 @@ class Quarter(StoreCase):
         self.drv.gmail.invoice("Linear", 800, "EUR", "2026-09-12", "LIN-7",
                                sender="billing@linear.app")
         no = self.drv.pay_once("Linear", 800, "2026-09-12")
-        self.drv.run_job("eeeeeeee-8", started_by="operator")
+        self.drv.run_job(started_by="operator")
         kinds = [k for k, _ in self.drv.searches_of("Linear")]
         self.assertEqual(kinds, ["hinted", "plain"])
         self.assertEqual(self.buckets()[self.drv.pid_of(no)], "matched")
@@ -191,7 +191,7 @@ class Quarter(StoreCase):
 
     def test_a_decide_with_one_refused_entry_applies_the_other(self):
         import qa_server, tools  # noqa: F401
-        tok = self.drv.claim("eeeeeeee-3")
+        tok = self.drv.claim()
         tw = self.rows[4]
         usd = self.drv.file_document(vendor="Twilio", amount_minor=2150, currency="USD")
         out = qa_server.TOOLS["decide"]["fn"]({"pass_token": tok, "entries": [
@@ -216,7 +216,7 @@ class Quarter(StoreCase):
         revs = (self.rev(adobe), self.rev(adobe_aug))
         doc = self.drv.file_document(vendor=None, amount_minor=10000, currency="EUR",
                                      document_date="2026-07-02")
-        self.drv.run_job("eeeeeeee-a", started_by="operator")
+        self.drv.run_job(started_by="operator")
         got = self.buckets()
         self.assertEqual((got[adobe], got[adobe_aug]), ("matched", "matched"))
         self.assertEqual((self.rev(adobe), self.rev(adobe_aug)), revs)
@@ -234,10 +234,10 @@ class Quarter(StoreCase):
                                 (adobe,)).fetchone()[0]
         doc = self.drv.hand_over(vendor=None, amount_minor=10000, currency="EUR",
                                  document_date="2026-07-02")
-        self.drv.run_job("eeeeeeee-4", started_by="operator")
+        self.drv.run_job(started_by="operator")
         got = self.buckets()
         self.assertEqual((got[adobe], got[adobe_aug]), ("matched", "matched"))
-        end = self.drv.posted_end("eeeeeeee-4")
+        end = self.drv.posted_end()
         self.assertIn("1 handed-over document to check — Review shows it.", end["text"])
         card = self.drv.tap(end, "Review")["next"]
         self.assertIn("already has an invoice.", card["text"])
@@ -255,7 +255,7 @@ class Quarter(StoreCase):
         self.assertNotIn("Kept", again["receipt"])
 
     def test_confirm_all_after_a_review_answer(self):
-        end = self.drv.posted_end("eeeeeeee-1")             # the end message's deposit
+        end = self.drv.posted_end()             # the end message's deposit
         card = self.drv.tap(end, "Review")["next"]        # OpenRouter's card, then Twilio's
         self.assertIn("OpenRouter", card["text"])
         self.drv.tap(card, "Wrong")
@@ -267,11 +267,11 @@ class Quarter(StoreCase):
 
     def test_a_scheduled_run_with_nothing_new_is_silent(self):
         renders = self.conn.execute("SELECT count(*) FROM renders").fetchone()[0]
-        units = self.drv.run_job("eeeeeeee-5", started_by="scheduled")
+        units = self.drv.run_job(started_by="scheduled")
         self.assertEqual(units[-1]["unit"], "complete")
         self.assertFalse([u for u in units if u["unit"] in ("view", "post")])
-        self.assertEqual(self.conn.execute("SELECT end_render_id FROM runs WHERE job_id="
-                                           "'eeeeeeee-5'").fetchone()[0], "")
+        self.assertEqual(self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
+                                           (self.drv.run,)).fetchone()[0], "")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM renders").fetchone()[0],
                          renders)
 
@@ -296,11 +296,11 @@ class CheckQ2(StoreCase):
     def test_check_q2_is_headed_q2_and_its_completion_is_reachable(self):
         import asks, loop
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-        self.drv.run_job("aaaaaaaa-2", started_by="operator")
+        self.drv.run_job(started_by="operator")
         self.assertTrue(loop.covered(self.conn, "2026-Q2"))
         self.assertTrue(loop.complete(self.conn, "2026-Q2"))
         self.assertFalse(loop.complete(self.conn, "2026-Q3"))     # Twilio missing
-        end = self.drv.posted_end("aaaaaaaa-2")
+        end = self.drv.posted_end()
         self.assertTrue(end["text"].lstrip("*").startswith("Q2 "), end["text"])
         self.assertIn('Q2 complete · package ready', end["text"])
         # #94: a job's end card never offers the package; its line says how to ask
@@ -317,10 +317,10 @@ class CheckQ2(StoreCase):
         late = self.drv._add_rows([("Figma", 1200, "2026-06-29", "software", "PDNG")])[0]
         self.drv.gmail.invoice("Figma", 1200, "EUR", "2026-06-29", "FIG-06")
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-        self.drv.run_job("aaaaaaaa-3", started_by="operator")
+        self.drv.run_job(started_by="operator")
         self.assertTrue(loop.covered(self.conn, "2026-Q2"))
         self.assertFalse(loop.complete(self.conn, "2026-Q2"))
-        end = self.drv.posted_end("aaaaaaaa-3")["text"]
+        end = self.drv.posted_end()["text"]
         self.assertTrue(end.lstrip("*").startswith("Q2 "), end)
         self.assertIn("1 waiting on the bank", end)
         self.assertNotIn("complete", end)
@@ -329,9 +329,9 @@ class CheckQ2(StoreCase):
                           self.drv.bf.notes(row)), ([], []))
         self.drv.book(late, day="2026-06-30")
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-        self.drv.run_job("aaaaaaaa-4", started_by="operator")
+        self.drv.run_job(started_by="operator")
         self.assertTrue(loop.complete(self.conn, "2026-Q2"))
-        self.assertIn("Q2 complete · package ready", self.drv.posted_end("aaaaaaaa-4")["text"])
+        self.assertIn("Q2 complete · package ready", self.drv.posted_end()["text"])
 
 
 class RealisticQuarter(StoreCase):
@@ -349,11 +349,11 @@ class RealisticQuarter(StoreCase):
         drv = JobDriver(self, payments=0)
         rows = drv.quarter_fixture_60()
         drv.interrupt_at = 80                         # no call budget
-        units = drv.run_job("ffffffff-1", started_by="operator")
+        units = drv.run_job(started_by="operator")
         self.assertLessEqual(len(drv.segment_calls), 7, drv.segment_calls)
         self.assertEqual(units[-1]["unit"], "complete")
-        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id="
-                                           "'ffffffff-1'").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id=?",
+                                           (drv.run,)).fetchone()[0], 0)
         seen = {}
         for name, ds in cards.state(self.conn)["by_bucket"].items():
             for d in ds:

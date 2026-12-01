@@ -507,16 +507,28 @@ def t_import(args):
           "on its receipt mark_rendering_delivered(render_id). `post` → "
           "post_results(render_ids); on its receipt mark_rendering_delivered(render_ids). A "
           "withheld post marks nothing — call job_next: it is offered again, at most twice.",
-          obj({"job_id": S, "pass_token": TOKEN,
-               "started_by": {"type": "string", "description": "with job_id: "
-                              "Casa's `Started by:` line, the one right after the first "
-                              "`Job id:` line of your brief, copied verbatim"}}))
+          obj({"run": S, "pass_token": TOKEN, "take_over": B,
+               # the job skill's sentences still name these two; neither is read
+               "job_id": {"type": "string", "description": "no longer read"},
+               "started_by": {"type": "string", "description": "no longer read"}}))
 def t_job_next(args):
     import job
+    # a take-over is asked for with exactly true or false: anything else claims nothing
+    take_over = _bool(args, "take_over") if "take_over" in args else False
     tok = _int(args, "pass_token")
     if tok is None:
-        _need(args, "job_id")
-        tok = job.claim(conn(), args["job_id"], started_by=args.get("started_by"))
+        run = args.get("run")
+        if run is not None and not take_over:
+            # a completed run is answered from the store: no claim, no token
+            said = job.status(conn(), run)
+            if said["done"]:
+                return _deliverable("job_next", {"unit": "complete", "text": said["text"],
+                                                 "run": run})
+        claimed = job.claim(conn(), run, take_over)
+        if claimed is None:
+            # the take-over closed the older run (committed) and nothing was queued to start
+            return {"unit": "complete", "text": job.NOTHING_WAITING, "run": None}
+        tok = claimed[0]
     return _deliverable("job_next", job.next_unit(conn(), tok))
 
 
@@ -524,11 +536,11 @@ def t_job_next(args):
           "Read-only, never a claim: may this job end now? `done` once job_next answered "
           "`complete`, with the completion's `text`; then emit_completion(status=\"ok\", "
           "text=<its text>).",
-          obj({"job_id": S}, ("job_id",)))
+          obj({"run": S}, ("run",)))
 def t_job_status(args):
     import job
-    _need(args, "job_id")
-    return job.status(conn(), args["job_id"])
+    _need(args, "run")
+    return job.status(conn(), args["run"])
 
 
 @register("request_work",

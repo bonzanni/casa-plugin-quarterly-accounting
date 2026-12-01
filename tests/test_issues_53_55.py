@@ -255,17 +255,19 @@ class CompletionText(_Cards):
 
 
 class AnOperatorsAskGetsTheOperatorsCard(_Cards):
-    """A run someone else started that took an operator's check naming a quarter answers the
+    """A scheduled run that took an operator's check naming a quarter answers the
     operator: their quarter's card, never the scheduled "· new:" form."""
 
-    def test_an_agent_started_run_with_an_operator_ask(self):
+    def test_a_scheduled_run_that_took_an_operator_ask(self):
         import asks, loop
         self.pay("Twilio", 2000, "2026-08-14")
         self.pay("Notion", 900, "2026-10-02")
         self.end_live_pass()
+        self.run_claim(started_by="scheduled")
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q3")
-        self.run_claim(started_by="agent")
+        self.run_claim(job_id=self.job_id)           # asked while it runs: its claim takes it
         run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (self.job_id,)).fetchone()
+        self.assertEqual(run["started_by"], "scheduled")
         with db.tx(self.conn):
             rid = loop.run_message(self.conn, self.job_id, run)
         text = self.text(rid)

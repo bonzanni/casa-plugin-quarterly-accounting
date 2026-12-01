@@ -22,7 +22,7 @@ class Owed(StoreCase):
     def test_a_settled_payments_invoice_is_filed_before_the_post(self):
         import work
         drv = JobDriver(self, payments=1)
-        drv.run_job("e2e2e2e2-a0")              # missing; the mirror is in sync after it
+        drv.run_job()              # missing; the mirror is in sync after it
         ref = drv.gmail.invoice("Zapier", 99900, "EUR", drv.DATES[0], "ZAP-X")
         real, n = drv._payment, [0]
 
@@ -37,7 +37,7 @@ class Owed(StoreCase):
                 return None
             return real(u, token)
         drv._payment = search_then_leave
-        units = [u["unit"] for u in drv.run_job("e2e2e2e2-a1")]
+        units = [u["unit"] for u in drv.run_job()]
         files = max(i for i, u in enumerate(units) if u == "payment")
         self.assertLess(files, units.index("view") if "view" in units else len(units))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents WHERE"
@@ -48,7 +48,7 @@ class Owed(StoreCase):
         name = "Very Long Vendor Name " * 4 + "BV"                 # 90 characters
         drv._add_rows([(name, 4242, "2026-07-05", "software")])
         drv.gmail.invoice(name, 4242, "EUR", "2026-07-05", "LONG-1")
-        drv.run_job("e2e2e2e2-a2")
+        drv.run_job()
         self.assertEqual(self.conn.execute("SELECT status FROM projections").fetchone()[0],
                          "matched")
 
@@ -57,31 +57,34 @@ class Owed(StoreCase):
         three in a row raise ONE `run-incomplete` alert (posted alone); a fourth says
         nothing new; a clean run ends the streak, and a new streak speaks again."""
         drv = JobDriver(self, payments=1)
-        drv.run_job("e2e2e2e2-a3")                              # missing, shown
+        drv.run_job()                              # missing, shown
         real = drv._payment
         drv._payment = lambda u, token: None                   # never progresses
 
         def alerts():
             return [r[0] for r in self.conn.execute(
                 "SELECT occurrence_key FROM alerts WHERE kind='run-incomplete'")]
+        streaks = []                                           # each streak's first run
         for k in range(2):
-            drv.run_job(f"e2e2e2e2-5{k}", started_by="scheduled")
+            drv.run_job(started_by="scheduled")
+            streaks += [drv.run] if k == 0 else []
             self.assertEqual(alerts(), [], k)                  # silent: the next one retries
-        units = drv.run_job("e2e2e2e2-52", started_by="scheduled")
-        self.assertEqual(alerts(), ["incomplete:e2e2e2e2-50"])
+        units = drv.run_job(started_by="scheduled")
+        self.assertEqual(alerts(), [f"incomplete:{streaks[0]}"])
         self.assertTrue([u for u in units if u["unit"] == "post"])
         text = self.conn.execute("SELECT r.text FROM renders r JOIN alerts a ON"
                                  " a.render_id=r.render_id WHERE a.kind='run-incomplete'"
                                  ).fetchone()[0]
         self.assertIn("search incomplete", text)
-        drv.run_job("e2e2e2e2-53", started_by="scheduled")
+        drv.run_job(started_by="scheduled")
         self.assertEqual(len(alerts()), 1)                      # once per streak
         drv._payment = real
-        drv.run_job("e2e2e2e2-54", started_by="scheduled")     # clean: the streak ends
+        drv.run_job(started_by="scheduled")     # clean: the streak ends
         drv._payment = lambda u, token: None
         for k in range(5, 8):
-            drv.run_job(f"e2e2e2e2-5{k}", started_by="scheduled")
-        self.assertEqual(alerts(), ["incomplete:e2e2e2e2-50", "incomplete:e2e2e2e2-55"])
+            drv.run_job(started_by="scheduled")
+            streaks += [drv.run] if k == 5 else []
+        self.assertEqual(alerts(), [f"incomplete:{s}" for s in streaks])
 
 
 class ReplaceFlow(StoreCase):

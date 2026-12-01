@@ -6,7 +6,6 @@ import json, pathlib, subprocess, sys
 import unittest
 from tests._base import StoreCase, ROOT
 
-A_JOB = "aaaaaaaa-1"
 
 
 class Surface(StoreCase):
@@ -162,11 +161,13 @@ class ToolLayer(StoreCase):
         self.assertEqual(out["start_job"]["job"], "quarterly-accounting:work")
         self.assertEqual(out["line"], "Checking the bank and your email — I'll post the "
                                       "result here.")
-        self.assertEqual(self.call("job_status", job_id="0123abcd-0000"),
+        self.assertEqual(self.call("job_status", run="0123abcd-0000"),
                          {"done": False, "text": None})
-        first = self.call("job_next", job_id="0123abcd-0000")
+        first = self.call("job_next")
         self.assertIsInstance(first["pass_token"], int)
         self.assertEqual(first["unit"], "probes")
+        self.assertEqual(self.call("job_status", run=first["run"]),
+                         {"done": False, "text": None})
         self.assertTrue(self.call("job_next").startswith("refused: "))
 
     def test_the_descriptions_say_keep_going_and_never_a_claim(self):

@@ -16,7 +16,7 @@ class VendorSearches(StoreCase):
         super().setUp()
         self.bind()
 
-    def quarter(self, mode, job_id):
+    def quarter(self, mode):
         drv = JobDriver(self, payments=0)
         g = drv.gmail
         g.cap = 20                                       # Gmail's page
@@ -35,18 +35,18 @@ class VendorSearches(StoreCase):
                   mentions=["ME000000000001"], listed=True)
         drv.search_mode = mode
         drv.interrupt_at = 80
-        drv.run_job(job_id)
+        drv.run_job()
         status = {no: self.conn.execute("SELECT status FROM projections WHERE pid=?",
                                         (drv.pid_of(no),)).fetchone()[0] for no in (a, b, c)}
         return drv, status
 
     def test_vendor_searches_alone_decide_all_three_missing(self):
-        drv, status = self.quarter("dated", "c7c7c7c7-11")
+        drv, status = self.quarter("dated")
         self.assertEqual(sorted(status.values()), ["open"] * 3)        # decided missing
         self.assertTrue(all("after:" in q for _, _, q in drv.search_log))
 
     def test_the_reference_first_and_listed_attachments_match_all_three(self):
-        drv, status = self.quarter("reference", "c7c7c7c7-12")
+        drv, status = self.quarter("reference")
         self.assertEqual(sorted(status.values()), ["matched"] * 3)
         undated = [q for v, k, q in drv.search_log if "after:" not in q]
         self.assertIn("260189773", undated)
@@ -61,7 +61,7 @@ class VendorSearches(StoreCase):
     def test_a_learned_hint_still_goes_first(self):
         import kb
         kb.upsert_counterparty(self.conn, SHOP, hint_sender="notify@shop.example")
-        drv, status = self.quarter("reference", "c7c7c7c7-13")
+        drv, status = self.quarter("reference")
         shop = [(k, q) for v, k, q in drv.search_log if v == SHOP]
         self.assertEqual(shop[0][0], "hinted")
         self.assertEqual(sorted(status.values()), ["matched"] * 3)

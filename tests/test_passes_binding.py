@@ -139,10 +139,8 @@ class TestBankWriteGate(StoreCase):
 
     def claim_without_probes(self):
         """A new run's claim (its pass started), before it records any probe."""
-        import job
         self.end_live_pass()
-        return job.claim(self.conn, "abcdef01-0000-4000-8000-%012x" % id(self),
-                         started_by="Started by: scheduled")
+        return self.claim_run("cron")[0]
 
     def test_no_ledger_probe_this_pass_is_refused(self):
         self.claim_without_probes()

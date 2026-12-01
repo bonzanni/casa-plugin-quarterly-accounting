@@ -4,8 +4,6 @@ taken only by the live job pass, and given a disposition in the transaction that
 settles them done and reported — the run's one message is their result)."""
 from tests._base import StoreCase
 
-A = "aaaaaaaa-1"
-
 
 class Requests(StoreCase):
     def test_request_records_then_offers_start_job(self):
@@ -18,8 +16,8 @@ class Requests(StoreCase):
     def test_taken_only_by_the_live_pass_and_settled_at_its_end(self):
         import asks, db, job, loop
         asks.request_work(self.conn, "check", "cron")
-        t = job.claim(self.conn, A)
-        pid = self.conn.execute("SELECT pass_id FROM runs WHERE job_id=?", (A,)).fetchone()[0]
+        t, a = job.claim(self.conn)
+        pid = self.conn.execute("SELECT pass_id FROM runs WHERE job_id=?", (a,)).fetchone()[0]
         self.assertEqual([tuple(r) for r in self.conn.execute(
             "SELECT state, pass_id FROM work_requests")], [("taken", pid)])
         with db.tx(self.conn):
@@ -35,18 +33,20 @@ class Requests(StoreCase):
             with self.subTest(outcome=outcome):
                 asks.request_work(self.conn, "check", "cron")
                 asks.request_work(self.conn, "check", "operator")
-                t = job.claim(self.conn, f"aaaaaaa{n}-1")
+                t, a = job.claim(self.conn)
                 pid = self.conn.execute("SELECT pass_id FROM pass_marker").fetchone()[0]
                 with db.tx(self.conn):
                     loop.end_pass(self.conn, t, outcome)
                 got = dict(self.conn.execute("SELECT trigger, state FROM work_requests WHERE"
                                              " pass_id=?", (pid,)).fetchall())
                 self.assertEqual(got, {"cron": "reported", "operator": "reported"})
+                # the run is closed, so the next asks start a run of their own
+                self.assertIsNone(job.claim(self.conn, a, take_over=True))
 
     def test_reset_fences_every_claim_and_drops_requests(self):
         import asks, binding, db, job
         asks.request_work(self.conn, "check", "operator")
-        t = job.claim(self.conn, A)                      # the run's pass takes it
+        t, _ = job.claim(self.conn)                      # the run's pass takes it
         binding.reset_store(self.conn)
         with self.assertRaises(db.Refusal):
             with db.tx(self.conn):

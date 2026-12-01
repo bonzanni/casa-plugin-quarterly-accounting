@@ -9,8 +9,6 @@ from tests._base import StoreCase
 from tests.sim_job import JobDriver
 import db                     # server/ is on sys.path once tests._base is imported
 
-JOB = "aaaa5000-1"
-
 
 def items(conn, job_id, **where) -> list:
     sql = "SELECT unit, kind, key, state FROM run_items WHERE job_id=?"
@@ -26,7 +24,7 @@ class UnlistedEmail(StoreCase):
         super().setUp()
         self.bind()
         self.drv = JobDriver(self, payments=1)
-        self.u = self.drv.to_unit(JOB, "payment")
+        self.u = self.drv.to_unit("payment")
         self.pid = self.u["pid"]
 
     def search(self, emails, queries=("ME000000000002",), refs=()):
@@ -56,14 +54,14 @@ class UnlistedEmail(StoreCase):
         self.search([{"id": "m-ship", "listed": False}])
         self.search([{"id": "m-ship", "listed": True}], queries=())
         self.assertEqual(self.missing()["applied"], 1)
-        self.assertEqual(items(self.conn, JOB, kind="email"),
+        self.assertEqual(items(self.conn, self.drv.run, kind="email"),
                          [(f"payment:{self.pid}", "email", "m-ship", "done")])
 
     def test_a_listing_that_found_an_attachment_closes_the_email_and_owes_the_file(self):
         """A ref of the message is a listing; the found attachment is owed as before."""
         self.search([{"id": "m-ship", "listed": False}])
         self.search([], queries=(), refs=["m-ship:att-1"])
-        self.assertEqual(items(self.conn, JOB, kind="email")[0][3], "done")
+        self.assertEqual(items(self.conn, self.drv.run, kind="email")[0][3], "done")
         with self.assertRaisesRegex(db.Refusal, "not yet filed"):
             self.missing()                                      # the ref is owed
         self.drv._tool("set_aside", {"pass_token": self.drv.token,
@@ -73,7 +71,7 @@ class UnlistedEmail(StoreCase):
 
     def test_an_email_listed_at_its_search_owes_nothing(self):
         self.search([{"id": "m-ship", "listed": True}])
-        self.assertEqual(items(self.conn, JOB, kind="email"),
+        self.assertEqual(items(self.conn, self.drv.run, kind="email"),
                          [(f"payment:{self.pid}", "email", "m-ship", "done")])
         self.assertEqual(self.missing()["applied"], 1)
 
@@ -153,7 +151,7 @@ class UnlistedEmail(StoreCase):
             self.conn.execute("UPDATE run_work SET attempts=0")   # … then reopened
         self.assertEqual(self.missing()["applied"], 0)
         self.search([{"id": "m-ship", "listed": True}], queries=())
-        self.assertEqual(items(self.conn, JOB, kind="email")[0][3], "done")
+        self.assertEqual(items(self.conn, self.drv.run, kind="email")[0][3], "done")
         self.assertEqual(self.missing()["applied"], 1)
 
     def test_a_given_up_email_is_no_give_up_of_its_own(self):
@@ -163,8 +161,8 @@ class UnlistedEmail(StoreCase):
         self.search([{"id": "m-ship", "listed": False}])
         with db.tx(self.conn):
             self.conn.execute("UPDATE run_items SET state='given_up' WHERE kind='email'")
-        self.assertEqual(queues.given_up(self.conn, JOB), {})
-        self.assertFalse(queues.gave_up_upstream(self.conn, JOB))
+        self.assertEqual(queues.given_up(self.conn, self.drv.run), {})
+        self.assertFalse(queues.gave_up_upstream(self.conn, self.drv.run))
 
     def test_emails_are_a_list_of_id_and_listed(self):
         for bad in ([{"id": "m"}], [{"id": "", "listed": False}], ["m"], {"id": "m"},
@@ -178,7 +176,7 @@ class UnlistedEmail(StoreCase):
         self.search([{"id": "m-ship", "listed": False}])
         self.search([{"id": "m-ship", "listed": True}], queries=())
         self.search([{"id": "m-ship", "listed": False}], queries=("ME000000000002 bis",))
-        self.assertEqual(items(self.conn, JOB, kind="email")[0][3], "done")
+        self.assertEqual(items(self.conn, self.drv.run, kind="email")[0][3], "done")
         self.assertEqual(self.missing()["applied"], 1)
 
 
