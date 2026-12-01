@@ -11,8 +11,10 @@ The checking runs on the finance specialist, as a background helper of its own c
 vendor by vendor, matches invoices to payments, keeps the bank ledger's notes current
 (`record_mirror`) and ends with one message and its cards. Every run is asked for: the
 finance specialist's desk (skill `skills/quarterly-accounting/SKILL.md`) records each ask
-with `request_work` (the operator's, one a colleague relays, or the weekly schedule's) and
-starts a helper with the task its answer gives. The helper asks `job_next` for each step
+with `request_work` (the operator's, one a colleague relays, or the weekly schedule's; an
+ask for a quarter before the books' start only while no check is unfinished). Whether it
+then starts a helper depends on the answer: with nothing running and work waiting it gives
+the task to start one with (`helper_task`). The helper asks `job_next` for each step
 until `complete`; the plugin makes the run's id and every answer for a claimed run carries
 it (a take-over with nothing left to carry answers `complete` with no run), and the
 helper claims again with it after its context is summarised or it is resumed, picking up
@@ -49,8 +51,11 @@ installed and its business account linked (see its README):
 1. Ask for this plugin: "Add the plugin `quarterly-accounting` from
    `bonzanni/casa-plugin-quarterly-accounting`, latest version, to `specialist:finance`."
    Assign it to the finance specialist only; the assistant sends accounting questions to Finance.
-2. Ask for the weekly check, a schedule on the assistant addressed to Finance. The work runs
-   on Finance, so the assistant needs no assignment of the plugin:
+2. Ask for the weekly check, a schedule on the assistant addressed to Finance. First have the
+   finance specialist's own chat set up, and open it (send it a message): Casa refuses a
+   schedule addressed to an agent without its own chat, and a schedule for a chat never
+   opened does not run (Casa tells you once). The work runs on Finance, so the assistant
+   needs no assignment of the plugin:
    `name: quarterly-check, type: cron, schedule: "0 9 * * 1", channel: telegram,`
    `to: finance, prompt: "Run the weekly accounting check."`
 
@@ -60,7 +65,9 @@ The package name and the start quarter are defaulted and changeable by asking.
 ## Upgrade notes
 To update, ask the configurator to update the plugin to the latest version.
 - **0.14 → 0.15: needs Casa v0.390.0.** Update Casa first, and upgrade the plugin while no
-  accounting check is running. Then replace the old job trigger by the schedule of Install,
+  accounting check is running. Make sure the finance specialist's own chat is set up and
+  that you have opened it (Install, step 2) before you touch the old trigger: the new
+  schedule cannot reach Finance otherwise. Then replace the old job trigger by the schedule of Install,
   step 2, under the same name: ask the configurator to remove the trigger `quarterly-check`
   (the one with `job: "quarterly-accounting:work"`) from the assistant and add the new
   entry. A run the old version left unfinished is taken over at the first ask. The store

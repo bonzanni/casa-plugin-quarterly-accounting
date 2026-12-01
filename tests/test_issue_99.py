@@ -11,6 +11,7 @@ from tests._base import LoopCase, StoreCase, apply_now
 from tests.fakebroker import FakeBroker
 import db
 import views
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 SKILL = (__import__("pathlib").Path(__file__).resolve().parents[1]
          / "skills/quarterly-accounting/SKILL.md").read_text()
@@ -166,7 +167,7 @@ class Skill(StoreCase):
                        "Add `package=true` only when their words make clear they want the "
                        "package"):
             self.assertIn(phrase, s, phrase)
-        self.assertLessEqual(len(SKILL), 12_000)
+        self.assertLessEqual(len(SKILL), DESK_SKILL_MAX)
 
 
 class ShowMissing(StoreCase):

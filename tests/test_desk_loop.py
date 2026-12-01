@@ -7,6 +7,7 @@ import pathlib
 from tests._base import StoreCase, apply_now, untag
 import db                     # server/ is on sys.path once tests._base is imported
 from tests.fakebroker import FakeBroker
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (pathlib.Path(__file__).resolve().parents[1]
         / "skills/quarterly-accounting/SKILL.md")
@@ -74,7 +75,7 @@ class Desk(StoreCase):
             self.assertIn(phrase, text)
         self.assertNotIn("request_package", text)  # removed-name: asserted absent
         self.assertNotIn("note_render_id", text)  # removed-name: asserted absent
-        self.assertLessEqual(len(text), 12_000)
+        self.assertLessEqual(len(text), DESK_SKILL_MAX)
 
 
 class DeskMore(StoreCase):

@@ -184,12 +184,13 @@ class ToolLayer(StoreCase):
                        "job_next(run=…, take_over=true), exactly.",
                        "A refusal that there is no unfinished run with that id: call job_next() "
                        "once more with no run. Any other refusal without a pass_token that does "
-                       "not name your own run, or an answer that no work is waiting: end with "
-                       "its text as your result.",
+                       "not name your own run (no work is waiting, among them): end with its "
+                       "text as your result.",
                        "Do exactly the unit it returns: reading, probes, snapshot, erasures, "
                        "filing, payment, mirror, view, post",
                        "keep going until `complete`; a unit left unfinished comes again",
-                       "At complete, end with its text, word for word, as your result, then one "
+                       "At every complete (also the one a take-over with nothing to carry gives), "
+                       "end with its text, word for word, as your result, then one "
                        "line on what was posted in the chat: the `about` of each post or view "
                        "whose send was delivered, or that nothing was posted."):
             self.assertIn(phrase, nxt, phrase)

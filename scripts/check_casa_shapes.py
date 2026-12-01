@@ -2,8 +2,9 @@
 (ReferenceStore.deposit: proposal_ok with card_fits, _message_ok, _file_caption_ok, the S7a
 filename predicate), Casa's real message plan (tg_rich.split of the composed post ≤
 MAX_MESSAGE_PAGES, as channels/telegram.deliver_operator_message counts it) and Casa's real
-preparation of a rich message (tg_rich.prepare). Runs under Casa's interpreter (v0.376 or
-newer); never imported by the stdlib suite.
+preparation of a rich message (tg_rich.prepare). Runs under Casa's interpreter (v0.390.0 or
+newer: it reads a file caption as the text and entities that version returns); never
+imported by the stdlib suite.
 
 Telegram renders the prepared Markdown itself, so the gate reads it the way Telegram does
 with a mirror of Casa's own parser (tg_rich._parser: CommonMark with GitHub's tables and

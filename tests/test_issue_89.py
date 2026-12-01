@@ -12,6 +12,7 @@ import db
 import kb
 import views
 import work
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILL = (ROOT / "skills/quarterly-accounting/SKILL.md").read_text()
@@ -269,4 +270,4 @@ class Skill(_Case):
         self.assertNotIn("upsert_counterparty", s)
 
     def test_the_desk_skill_stays_within_its_budget(self):
-        self.assertLessEqual(len(SKILL), 12_000)
+        self.assertLessEqual(len(SKILL), DESK_SKILL_MAX)

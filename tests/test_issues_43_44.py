@@ -5,6 +5,7 @@ grammar, gone.)"""
 from tests._base import StoreCase
 from tests.fakebroker import FakeBroker
 import views
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 
 LABEL = "\U0001f4ca Alex"        # Casa's label line: compose_operator_message / compose_file_caption
@@ -85,7 +86,7 @@ class DeskRouting(StoreCase):
         send = " ".join(desk[desk.index("## Sending again"):desk.index("## Setup")].split())
         self.assertIn('"Send it again": `stage_for_delivery(resend=true)` (a reply to one post: '
                       "also `render_id` from `reading_context`)", send)
-        self.assertLessEqual(len(desk), 12_000)
+        self.assertLessEqual(len(desk), DESK_SKILL_MAX)
 
 
 class RefusedFileBindsNothing(StoreCase):

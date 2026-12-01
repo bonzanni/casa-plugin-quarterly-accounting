@@ -27,11 +27,11 @@ call, never one by one.
 - A refusal that another run is in progress: if you were doing that run, continue it with
   its id; otherwise end with the refusal as your result.
 - A refusal that no unfinished run has that id: call `job_next()` again with no run.
-- Any other refusal of a `job_next` without `pass_token`, or an answer that no work is
-  waiting, or that the run is no longer the current one: end with it as your result.
+- Any other refusal of a `job_next` without `pass_token` (no work is waiting, or the run is
+  no longer the current one): end with it as your result.
 - A refusal that this `pass_token` is no longer the current one → `job_next(run=<your run>)`
   for a new one.
-- `complete` → end with its text, word for word, as your result, and after it one line of
+- Every `complete` → end with its text, word for word, as your result, and after it one line of
   your own on what was posted in the chat during the run: for each `post` or `view` unit
   whose send came back delivered, its `about`; or that nothing was posted. The
   conversation that started you cannot see the chat; that line tells it what the person

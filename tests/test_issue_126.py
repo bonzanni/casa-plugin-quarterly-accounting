@@ -11,6 +11,7 @@ import db
 import posting
 import qa_server
 import tools  # noqa: F401 — registers the tools
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (pathlib.Path(__file__).resolve().parents[1]
         / "skills/quarterly-accounting/SKILL.md").read_text()
@@ -60,7 +61,7 @@ class Words(StoreCase):
         self.assertIn("Every view of a quarter the operator named takes it as `quarter`: left "
                       "out, a view shows a default (often the last check's quarter), which may not be "
                       "theirs. The answer's `quarter` is the one shown.", flat(DESK))
-        self.assertLessEqual(len(DESK), 12_000)
+        self.assertLessEqual(len(DESK), DESK_SKILL_MAX)
         desc = qa_server.TOOLS["show_view"]["description"]
         self.assertIn("quarter: the quarter the operator named; left out, the view picks one "
                       "(the quarter the last check named, when one did), which may not be "

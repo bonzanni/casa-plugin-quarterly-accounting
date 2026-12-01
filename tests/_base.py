@@ -20,6 +20,10 @@ import db  # noqa: E402  (server/ is on sys.path just above)
 SMALL_PAGE = 3964
 
 
+# The desk skill's length limit (skills/quarterly-accounting/SKILL.md): it is loaded whole into
+# a fresh desk conversation. 0.15.0: the desk starts the helper and judges the work's state.
+DESK_SKILL_MAX = 12_500
+
 class TempEnv(unittest.TestCase):
     def setUp(self):
         super().setUp()

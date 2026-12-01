@@ -5,6 +5,7 @@ import re
 from tests._base import ROOT
 
 import unittest
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (ROOT / "skills/quarterly-accounting/SKILL.md").read_text()
 JOB = (ROOT / "skills/quarterly-job/SKILL.md").read_text()
@@ -32,8 +33,7 @@ class Skills(unittest.TestCase):
             self.assertNotIn("resident", t.lower(), p)
 
     def test_the_desk_skill_fits_a_fresh_session(self):
-        # 0.15.0: the desk starts the helper and judges the work's state (+1,800)
-        self.assertLessEqual(len(DESK), 12_000)
+        self.assertLessEqual(len(DESK), DESK_SKILL_MAX)
 
     def test_the_desk_files_a_routed_file_itself(self):
         for s in ("list_inbound_files", "share_inbound_file", "ingest_document",
