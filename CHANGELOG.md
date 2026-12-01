@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1
+
+Same store schema (17). Works with the Casa versions 0.15.0 works with.
+
+- **After a check, the plugin's state answer also says what the books still lack, per quarter.**
+  The finance specialist sees how many required payments still have no document (leaving
+  out those you stopped chasing) and how many matches wait for your confirmation.
+
 ## 0.15.0
 
 Needs Casa 0.390.0. Same store schema (17).

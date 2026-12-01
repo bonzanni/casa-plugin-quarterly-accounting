@@ -20,16 +20,17 @@ it (a take-over with nothing left to carry answers `complete` with no run), and 
 helper claims again with it after its context is summarised or it is resumed, picking up
 what a step still owed. One unfinished run owns the store; a run whose helper is gone is
 taken over by name. Each time a helper ends, the desk reads how the work stands
-(`ask_state()`) and does what still fits. A scheduled run is quiet and speaks only when
-there is something to say. The operator's taps (`verdict`) are recorded at once and each
-answer posts the next card; the bank ledger's tags and notes follow at the next check. The
-desk also answers the operator with posted views and their buttons, reads the operator's
-words into explicit operations on the payments (`reading_context`) posted as a reading to
-Apply (`propose_reading`), and files the documents the operator sends. `get_package` builds
-the freshest quarter package from the store on request and sends it as a file in Telegram,
-open items or not; nothing is emailed. `job_status` answers, read-only, whether a run has
-finished; `set_aside` closes an item of the run no other write closes (an attachment that is
-no invoice, a row bank-feed still has).
+(`ask_state()`), with what the books still lack per quarter (`left_open`: payments still
+chased for a required document, matches to confirm), and does what still fits. A scheduled
+run is quiet and speaks only when there is something to say. The operator's taps (`verdict`)
+are recorded at once and each answer posts the next card; the bank ledger's tags and notes
+follow at the next check. The desk also answers the operator with posted views and their
+buttons, reads the operator's words into explicit operations on the payments
+(`reading_context`) posted as a reading to Apply (`propose_reading`), and files the
+documents the operator sends. `get_package` builds the freshest quarter package from the
+store on request and sends it as a file in Telegram, open items or not; nothing is emailed.
+`job_status` answers, read-only, whether a run has finished; `set_aside` closes an item of
+the run no other write closes (an attachment that is no invoice, a row bank-feed still has).
 
 ## Requirements
 - **Casa v0.390.0 or newer.** The weekly check is a schedule addressed to the finance

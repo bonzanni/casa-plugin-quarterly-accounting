@@ -668,6 +668,12 @@ def link_line(link) -> str:
     return f"Where to download: {field(link, LINK_MAX)}"
 
 
+def no_longer_chased(d) -> bool:
+    """The person stopped chasing this payment's document ([Leave missing], "stop chasing"):
+    the missing view still lists it, marked "No longer chased."."""
+    return d["search_state"] == "accepted-missing"
+
+
 def _missing_detail(d) -> list:
     if d["identity_question"]:
         return ["Who was this payment to?"]
@@ -680,7 +686,7 @@ def _missing_detail(d) -> list:
         out.append("Search incomplete — resumes next pass.")
     if d["link"]:
         out.append(link_line(d["link"]))
-    if d["search_state"] == "accepted-missing":
+    if no_longer_chased(d):
         out.append("No longer chased.")
     return out
 
@@ -692,14 +698,36 @@ def membership(conn, view: str, quarter: str, pid=None) -> list:
     if b is None:
         return []
     end = dates.quarter_bounds(quarter)[1]
-    out = []
+    return [p for p, eff in _dated_payments(conn) if b["watermark"] <= eff < end]
+
+
+def _dated_payments(conn):
+    """(pid, effective date) of every live payment not ended whose live row has a date."""
     for p in lineage.live_pids(conn):
         proj = lineage.projection(conn, p)
         if proj["ended"]:
             continue
         row = lineage.live_row(conn, proj)
         eff = dates.effective_date(row) if row else None
-        if eff is not None and b["watermark"] <= eff < end:
+        if eff is not None:
+            yield p, eff
+
+
+def _book_pids(conn) -> list:
+    """The payments in the books, for left_open: dated on or after the books' start, the
+    two compared as days (dates.parse_day, which also places a payment in its quarter,
+    describe). A date that reads as no day places the payment in no quarter: skipped.
+    Nothing bound: none."""
+    b = binding.get(conn)
+    if b is None:
+        return []
+    start, out = dates.parse_day(b["watermark"]), []
+    for p, eff in _dated_payments(conn):
+        try:
+            day = dates.parse_day(eff)
+        except ValueError:
+            continue
+        if day >= start:
             out.append(p)
     return out
 
@@ -1525,12 +1553,35 @@ def fits_proposal(text: str) -> bool:
     return fits_body(deposit_safe(text))
 
 
+def open_counts(items, chased_only=False) -> dict:
+    """{quarter: (missing, to confirm)} over the described payments `items`: the payments
+    that quarter's missing view lists (_is_missing; with `chased_only`, not those it marks
+    no_longer_chased) and its matches the check view asks to confirm (_guess). A quarter with
+    neither is absent. The one count behind the buttons' numbers (show_counts) and the
+    work's state (left_open)."""
+    out: dict = {}
+    for d in items:
+        missing = _is_missing(d) and not (chased_only and no_longer_chased(d))
+        guess = _guess(d)
+        if missing or guess:
+            m, g = out.get(d["quarter"], (0, 0))
+            out[d["quarter"]] = (m + int(missing), g + int(guess))
+    return out
+
+
+def left_open(conn) -> list:
+    """What the books still lack, oldest quarter first: each quarter with something open,
+    with `missing` (still chased) and `to_confirm` as open_counts gives them. Reads only."""
+    counts = open_counts((work.describe(conn, p) for p in _book_pids(conn)), chased_only=True)
+    return [{"quarter": q, "missing": m, "to_confirm": g} for q, (m, g) in sorted(counts.items())]
+
+
 def show_counts(conn, q) -> tuple:
     """#66: the sizes of the two lists the next-step buttons show — the quarter's missing
-    payments (the `missing` view) and the proposed matches to confirm (the `check` view)."""
-    items = [work.describe(conn, p) for p in membership(conn, "status", q)]
-    return (sum(1 for d in items if d["quarter"] == q and _is_missing(d)),
-            sum(1 for d in items if _guess(d)))
+    payments (the `missing` view) and the proposed matches to confirm (the `check` view,
+    which spans the quarters up to `q`)."""
+    counts = open_counts(work.describe(conn, p) for p in membership(conn, "status", q))
+    return counts.get(q, (0, 0))[0], sum(g for _, g in counts.values())
 
 
 def check_label(conn, q, check) -> str:

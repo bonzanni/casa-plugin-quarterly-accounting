@@ -38,6 +38,7 @@ NOT_TOOLS = {"workflow", "expected_generation", "pass_token", "render_id", "row_
              "delivery_id", "emails_to_list",
              # what request_work and ask_state say about the work
              "helper_task", "take_over_task", "started_at", "last_active",
+             "left_open", "missing", "to_confirm",
              # The desk's and the units' answer fields
              "render_ids", "casa_delivery", "package_id",
              # the payment unit's fields
@@ -196,9 +197,9 @@ class TestDesk(TempEnv):
     def test_a_result_nobody_saw_is_relayed(self):
         """The silence above holds after a posted result; a result that was never posted
         reaches whoever asked through the desk."""
-        self.assertIn("When a helper's result says that nothing was posted, the person who "
-                      "asked you directly gets the helper's closing text in your chat; a "
-                      "colleague who asked gets it in that one message.",
+        self.assertIn("When a helper's result says nothing was posted, its closing text goes "
+                      "to whoever asked: the person in your chat, a colleague in that "
+                      "message.",
                       flat(section(SKILL, "## The work and its helper",
                                    "## A file the operator sent")))
 
@@ -330,30 +331,39 @@ class TestDesk(TempEnv):
     def test_the_desk_reads_the_facts_of_the_work(self):
         self.assertIn("`request_work` and `ask_state()` tell you: `running` (the unfinished "
                       "run: id, start, last activity, closing or not), `waiting` (requests no "
-                      "run has taken), and the exact task texts `helper_task` and "
-                      "`take_over_task`.", self.work())
+                      "run took), `helper_task` and `take_over_task`, and `left_open` (per "
+                      "quarter: `missing`, chased required payments with no document; "
+                      "`to_confirm`, matches to confirm).", self.work())
+
+    def test_what_a_check_left_open_is_the_desks_to_judge(self):
+        """The answer says what the books still lack; whether and with whom to chase it is
+        the desk's judgment and its role's rules, never the plugin's."""
+        self.assertIn("Nothing runs or waits: start nothing. What `left_open` then lists is "
+                      "still open in the books: whether to chase any of it, and with whom, is "
+                      "your call and your role's rules'; the views (`build_review`) show the "
+                      "payments.", self.work())
 
     def test_a_refusal_of_the_ask_comes_first(self):
         w = self.work()
-        self.assertIn("A `request_work` refusal (e.g. a document not filed) has none of what "
-                      "follows: correct the call if the filing's result gives the right ids, "
-                      "else tell whoever asked what was refused and start no helper for it.", w)
-        self.assertLess(w.index("A `request_work` refusal"), w.index("After every answer"))
+        self.assertIn("A `request_work` refusal (e.g. an unfiled document) has none of what "
+                      "follows: correct the call if the filing gave the right ids, else tell "
+                      "whoever asked what was refused and start no helper for it.", w)
+        self.assertLess(w.index("A `request_work` refusal"),
+                        w.index("After every `request_work` answer"))
 
     def test_the_desk_does_the_one_thing_that_fits(self):
         """What to do with the facts is the desk's judgment, stated once as a principle."""
         w = self.work()
-        for phrase in ("The accounting work is done by one helper at a time, and you are the "
-                       "one who knows your helpers.",
-                       "After every answer of `request_work` (also one that recorded nothing), "
+        for phrase in ("One helper at a time does the work; only you know your helpers.",
+                       "After every `request_work` answer (also one recording nothing), "
                        "and each time a helper you started for the work ends (call "
-                       "`ask_state()` once then, whatever the helper said), do the one thing "
-                       "that fits.",
-                       "A helper of yours is working on the run: leave it; it takes what was "
+                       "`ask_state()` once then, whatever it said), do the one thing that "
+                       "fits.",
+                       "A helper of yours works on the run: leave it; it takes what was "
                        "recorded (if the run is closing, that starts after it ends).",
-                       "The run's helper ended early and can be resumed: resume it and tell it "
+                       "The run's helper ended early and can be resumed: resume it, telling it "
                        "to carry on.",
-                       "Nobody can continue the run (your conversation is new, or that helper "
+                       "Nobody can continue the run (your conversation is new, or its helper "
                        "is gone): start a helper with exactly the `take_over_task`.",
                        "Nothing runs and requests wait: start a helper with exactly the "
                        "`helper_task`.",
@@ -364,12 +374,12 @@ class TestDesk(TempEnv):
         w = self.work()
         for phrase in ("Two things come before all five.",
                        "After the person stopped the work, start, resume and take over nothing "
-                       "on your own; the next time accounting work is asked for, by them or by "
-                       "a schedule, the stopped run is one that nobody continues (what it had "
-                       "taken comes along with the take-over).",
-                       "when a helper ended on a refusal that will come back the same way, do "
-                       "not start it again: tell whoever asked what was refused, and leave the "
-                       "request recorded."):
+                       "on your own; at the next ask, theirs or a schedule's, the stopped run "
+                       "is one nobody continues (what it had taken comes along with the "
+                       "take-over).",
+                       "when a helper ended on a refusal that would recur, do not start it "
+                       "again: tell whoever asked what was refused; leave the request "
+                       "recorded."):
             self.assertIn(phrase, w, phrase)
 
     def test_whoever_asked_always_gets_an_answer(self):
@@ -394,8 +404,8 @@ class TestDesk(TempEnv):
 
     def test_the_desk_says_what_happens_where_it_cannot_start_a_helper(self):
         self.assertIn("Where you cannot start a helper (a delegation): say the ask is recorded "
-                      "and done at your next accounting check, or at once if the person asks "
-                      "you in your own chat; if nothing was recorded, say that.", self.work())
+                      "and done at your next check (at once if the person asks in your "
+                      "chat); if nothing was recorded, say so.", self.work())
 
 
 class TestJob(TempEnv):

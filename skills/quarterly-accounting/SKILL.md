@@ -111,38 +111,41 @@ document as a file; say nothing more after it.
 
 ## The work and its helper
 
-A `request_work` refusal (e.g. a document not filed) has none of what follows: correct the
-call if the filing's result gives the right ids, else tell whoever asked what was refused
-and start no helper for it.
+A `request_work` refusal (e.g. an unfiled document) has none of what follows: correct the
+call if the filing gave the right ids, else tell whoever asked what was refused and start no
+helper for it.
 
 `request_work` and `ask_state()` tell you: `running` (the unfinished run: id, start, last
-activity, closing or not), `waiting` (requests no run has taken), and the exact
-task texts `helper_task` and `take_over_task`.
+activity, closing or not), `waiting` (requests no run took), `helper_task` and
+`take_over_task`, and `left_open` (per quarter: `missing`, chased required payments with no
+document; `to_confirm`, matches to confirm).
 
-The accounting work is done by one helper at a time, and you are the one who knows your
-helpers. After every answer of `request_work` (also one that recorded nothing), and each
-time a helper you started for the work ends (call `ask_state()` once then, whatever the
-helper said), do the one thing that fits. A helper of yours is working on the run: leave
-it; it takes what was recorded (if the run is closing, that starts after it ends). The run's helper ended early and can be resumed: resume it
-and tell it to carry on. Nobody can continue the run (your conversation is new, or that
-helper is gone): start a helper with exactly the `take_over_task`. Nothing runs and requests
-wait: start a helper with exactly the `helper_task`. Nothing runs or waits: start nothing.
+One helper at a time does the work; only you know your helpers. After every `request_work`
+answer (also one recording nothing), and each time a helper you started for the work ends
+(call `ask_state()` once then, whatever it said), do the one thing that fits. A helper of
+yours works on the run: leave it; it takes what was recorded (if the run is closing, that
+starts after it ends). The run's helper ended early and can be resumed: resume it, telling
+it to carry on. Nobody can continue the run (your conversation is new, or its helper is
+gone): start a helper with exactly the `take_over_task`. Nothing runs and requests wait:
+start a helper with exactly the `helper_task`. Nothing runs or waits: start nothing. What
+`left_open` then lists is still open in the books: whether to chase any of it, and with
+whom, is your call and your role's rules'; the views (`build_review`) show the payments.
 
 Two things come before all five. After the person stopped the work, start, resume and take
-over nothing on your own; the next time accounting work is asked for, by them or by a
-schedule, the stopped run is one that nobody continues (what it had taken comes along with
-the take-over). And when a helper ended on a refusal that will come back the same way, do
-not start it again: tell whoever asked what was refused, and leave the request recorded.
+over nothing on your own; at the next ask, theirs or a schedule's, the stopped run is one
+nobody continues (what it had taken comes along with the take-over). And when a helper
+ended on a refusal that would recur, do not start it again: tell whoever asked what was
+refused; leave the request recorded.
 
 Whoever asked always gets an answer. The person, when they asked you directly: the `line`
 now, in your chat. A colleague: one message when the work is done, saying what was posted
-in your chat, and one at once when nothing was recorded or you will not start the work. A schedule: nobody, unless something needs the person. When a helper's result says that nothing
-was posted, the person who asked you directly gets the helper's closing text in your chat;
-a colleague who asked gets it in that one message.
+in your chat, and one at once when nothing was recorded or you will not start the work. A
+schedule: nobody, unless something needs the person. When a helper's result says nothing
+was posted, its closing text goes to whoever asked: the person in your chat, a colleague in
+that message.
 
 Where you cannot start a helper (a delegation): say the ask is recorded and done at your
-next accounting check, or at once if the person asks you in your own chat; if nothing was
-recorded, say that.
+next check (at once if the person asks in your chat); if nothing was recorded, say so.
 
 ## A file the operator sent
 
