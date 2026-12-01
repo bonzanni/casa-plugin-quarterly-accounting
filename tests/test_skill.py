@@ -168,7 +168,7 @@ class TestDesk(TempEnv):
     """Finance's desk. The Ellen-era pins (the ask flows of an earlier Casa, the relay
     of job_report's texts, the cancelled/no-id report, notification relays, package
     continuations, refused builds, closed email requests, the Install trigger prompt and
-    the 20,000 budget) are deleted with the sections they pinned; the 10,000
+    the 20,000 budget) are deleted with the sections they pinned; the 12,000
     budget is pinned in tests/test_skills.py."""
 
     def test_no_invention_rules(self):
@@ -327,19 +327,20 @@ class TestDesk(TempEnv):
                        "and each time a helper you started for the work ends (call "
                        "`ask_state()` once then, whatever the helper said), do the one thing "
                        "that fits.",
-                       "A helper of yours is working on the run: leave it, it takes what was "
-                       "recorded.",
+                       "A helper of yours is working on the run: leave it; it takes what was "
+                       "recorded, or, if the run is closing, that starts after the helper ends.",
                        "The run's helper ended early and can be resumed: resume it and tell it "
                        "to carry on.",
                        "Nobody can continue the run (your conversation is new, or that helper "
                        "is gone): start a helper with exactly the `take_over_task`.",
                        "Nothing is running and requests are waiting: start a helper with "
-                       "exactly the `helper_task`."):
+                       "exactly the `helper_task`.",
+                       "Nothing runs and nothing waits: start nothing."):
             self.assertIn(phrase, w, phrase)
 
-    def test_a_stop_and_a_repeated_refusal_come_before_the_four(self):
+    def test_a_stop_and_a_repeated_refusal_come_before_the_five(self):
         w = self.work()
-        for phrase in ("Two things come before all four.",
+        for phrase in ("Two things come before all five.",
                        "After the person stopped the work, start, resume and take over nothing "
                        "on your own; the next time accounting work is asked for, by them or by "
                        "a schedule, the stopped run is one that nobody continues (what it had "
@@ -358,6 +359,12 @@ class TestDesk(TempEnv):
                        "was recorded or you will not start the work.",
                        "A schedule: nobody, unless something needs the person."):
             self.assertIn(phrase, w, phrase)
+
+    def test_the_early_asks_point_at_where_a_helper_cannot_be_started(self):
+        self.assertIn("You start it yourself where you can (below); never ask the delegate to.",
+                      flat(SKILL))
+        self.assertIn("Your reply is the ask's `line` (where you cannot start a helper, what "
+                      "that section says) and nothing else", flat(SKILL))
 
     def test_the_desk_says_what_happens_where_it_cannot_start_a_helper(self):
         self.assertIn("Where you cannot start a helper (you were asked through a delegation): "
@@ -411,6 +418,8 @@ class TestJob(TempEnv):
         self.assertIn("A refusal that another run is in progress: if you were doing that run, "
                       "continue it with its id; otherwise end with the refusal as your result.",
                       job)
+        self.assertIn("A refusal that no unfinished run has that id: call `job_next()` again, "
+                      "with no run.", job)
         self.assertIn("Any other refusal of a `job_next` without `pass_token`, or an answer "
                       "that no work is waiting, or that the run is no longer the current one: "
                       "end with it as your result.", job)

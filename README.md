@@ -65,7 +65,8 @@ To update, ask the configurator to update the plugin to the latest version.
   step 2, under the same name: ask the configurator to remove the trigger `quarterly-check`
   (the one with `job: "quarterly-accounting:work"`) from the assistant and add the new
   entry. A run the old version left unfinished is taken over at the first ask. The store
-  schema (17) is unchanged.- **0.13 → 0.14: needs Casa v0.376.0.** Update Casa first. The store schema (17) is
+  schema (17) is unchanged.
+- **0.13 → 0.14: needs Casa v0.376.0.** Update Casa first. The store schema (17) is
   unchanged, and cards already posted keep working.
 - **0.11 → 0.12: needs Casa v0.355.0.** Not backward compatible: an accounting check running
   under the old version does not carry over; start it again after the upgrade. The store
