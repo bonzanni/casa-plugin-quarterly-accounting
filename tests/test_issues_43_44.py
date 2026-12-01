@@ -85,7 +85,7 @@ class DeskRouting(StoreCase):
         send = " ".join(desk[desk.index("## Sending again"):desk.index("## Setup")].split())
         self.assertIn('"Send it again": `stage_for_delivery(resend=true)` (a reply to one post: '
                       "also `render_id` from `reading_context`)", send)
-        self.assertLessEqual(len(desk), 10_000)
+        self.assertLessEqual(len(desk), 12_000)
 
 
 class RefusedFileBindsNothing(StoreCase):

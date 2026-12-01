@@ -25,9 +25,6 @@ an explicit `display_skip` reason — the checked count must reach the header's.
 truncated or thinned file fails.
 
 The simple loop:
-- #1301: the manifest's `work` job is `quietWhenScheduled: true`, judged by Casa's own
-  manifest_jobs (validate_manifest runs it on the real manifest), and a non-boolean value is
-  refused (the gate discriminates a tree without #1301).
 - #1302: a record {"case": "<case>:next…", "tool": "verdict", "receipt", "next"} is a tap's
   answer. Casa's _receipt_of must read its `next` beside its receipt, and the next card is
   judged as specialist_desk._post_next_card judges it: proposal_ok against the TAPPED tool's
@@ -38,7 +35,7 @@ The simple loop:
 
     python3 tests/gen_casa_shapes.py OUT.jsonl && CASA_TREE=… CASA_TESTS=… \\
         <Casa's python> scripts/check_casa_shapes.py OUT.jsonl"""
-import copy, importlib.util, json, os, pathlib, subprocess, sys, types
+import importlib.util, json, os, pathlib, subprocess, sys, types
 
 CASA, CTESTS = os.environ["CASA_TREE"], os.environ["CASA_TESTS"]
 sys.path[:0] = [CASA, CTESTS]
@@ -54,7 +51,7 @@ from chat_notes import clip                                  # noqa: E402
 from markdown_it import MarkdownIt                           # noqa: E402
 from plugin_grants import result_contract_map                # noqa: E402
 from plugin_registry import ResolutionResult, ResolvedPlugin # noqa: E402
-from plugin_store import StoreError, manifest_jobs, validate_manifest   # noqa: E402
+from plugin_store import validate_manifest                    # noqa: E402
 from test_proposal_slot import _identity                     # noqa: E402
 
 # the plugin's stdlib copy of the argument grammar, loaded by path: putting the plugin's
@@ -73,26 +70,6 @@ REQUIRED_KINDS = ("operator_proposal", "operator_message", "operator_file")
 # what must be judged at least once: the posted kinds, and a tap's next card (#1302). The
 # quote binding keeps iterating REQUIRED_KINDS: a next card is not quoted here
 REQUIRED_JUDGED = REQUIRED_KINDS + ("next_card",)
-JOB = "work"
-
-
-def _quiet_job(manifest) -> list:
-    """#1301: the job runs quiet when scheduled — on the manifest Casa accepted, and a
-    non-boolean value refused by Casa's own job reader."""
-    bad = []
-    jobs = {j.get("name"): j for j in manifest_jobs(manifest)}
-    if JOB not in jobs or jobs[JOB].get("quietWhenScheduled") is not True:
-        bad.append((0, f"the {JOB} job is not quietWhenScheduled: true", ""))
-    wrong = copy.deepcopy(manifest)
-    for j in wrong["casa"]["jobs"]:
-        j["quietWhenScheduled"] = "true"
-    try:
-        manifest_jobs(wrong)
-        bad.append((0, "Casa accepted a non-boolean quietWhenScheduled", ""))
-    except StoreError as exc:
-        if "quietWhenScheduled" not in str(exc):
-            bad.append((0, f"a non-boolean quietWhenScheduled refused as {exc}", ""))
-    return bad
 
 
 # Casa's parser (tg_rich._parser) with emphasis back on: Telegram reads **bold**
@@ -174,7 +151,7 @@ def main(path) -> int:
         manifest=manifest, manifest_name=NAME)])
     cmap = result_contract_map(res)
     by_wire = {e.wire_name: (rt, e) for rt, e in cmap.tools.items()}
-    bad, n, kinds, judged, checked, skipped = _quiet_job(manifest), 0, {}, [], 0, 0
+    bad, n, kinds, judged, checked, skipped = [], 0, {}, [], 0, 0
     split_posts = 0
     tools_judged = set()
     quotes = []                                              # (n, case, store, quote, rid, raw)

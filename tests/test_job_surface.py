@@ -22,22 +22,21 @@ class Surface(StoreCase):
         for new in ("job_next", "job_status", "request_work", "set_aside"):
             self.assertIn(new, qa_server.TOOLS)
 
-    def test_the_job_declaration_is_verbatim(self):
+    def test_the_plugin_declares_no_casa_job(self):
+        """The work runs as a helper of the finance specialist's conversation: the manifest
+        declares no Casa job, and keeps every other casa key."""
         m = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-        self.assertEqual(m["casa"]["jobs"], [{
-            "name": "work", "skill": "quarterly-job", "title": "Accounting check",
-            "summary": "Checks the bank and Gmail, matches invoices, keeps the bank ledger's "
-                       "notes current",
-            "host": "specialist", "quietWhenScheduled": True}])
-        self.assertEqual(m["version"], "0.14.1")
-        # Casa 0.355.0 runs a job as one session and excludes a manifest that still
-        # declares any of these
-        for gone in ("batches", "turnsPerBatch", "session"):
-            self.assertNotIn(gone, m["casa"]["jobs"][0])
+        self.assertNotIn("jobs", m["casa"])
+        self.assertEqual(set(m["casa"]), {"resultContract", "provides_tools", "eraseTool",
+                                          "protectedTools"})
+        self.assertEqual(m["version"], "0.15.0")
 
     def test_the_readme_and_changelog_name_the_casa_floor(self):
-        self.assertIn("quietWhenScheduled", (ROOT / "README.md").read_text())
+        readme = (ROOT / "README.md").read_text()
+        self.assertNotIn("quietWhenScheduled", readme)
+        self.assertIn("**0.14 → 0.15: needs Casa v0.390.0.**", readme)
         log = (ROOT / "CHANGELOG.md").read_text()
+        self.assertTrue(log.startswith("# Changelog\n\n## 0.15.0\n\nNeeds Casa 0.390.0."))
         self.assertIn("#1301, #1302 and #1303", log)
         self.assertIn("v0.344.39", log)
         self.assertIn("quietWhenScheduled", log)
@@ -174,24 +173,50 @@ class ToolLayer(StoreCase):
     def test_the_descriptions_say_keep_going_and_never_a_claim(self):
         import qa_server, tools  # noqa: F401
         nxt = " ".join(qa_server.TOOLS["job_next"]["description"].split())
-        self.assertIn("then after each unit job_next(pass_token=…)", nxt)
-        self.assertIn("keep going until `complete`; a unit left unfinished comes again", nxt)
-        self.assertIn("first, and again whenever you hold no pass_token (after a summary of "
-                      "your context, or a restart)", nxt)
-        self.assertIn("Operator messages arrive between steps: answer them in text, act on "
-                      "them, carry on.", nxt)
-        self.assertIn("Report progress as you work: report_job_progress(summary=<the unit's "
-                      "progress.summary>) after a unit worth telling, and at least every 20 "
-                      "units — Casa keeps a long job going only while it reports progress.",
-                      nxt)
+        for phrase in ("for a helper whose task says to load quarterly-job",
+                       "Call job_next() first: it gives a pass_token and the run's id (`run`); "
+                       "keep both.",
+                       "Then after each unit job_next(pass_token=…).",
+                       "Whenever you hold no pass_token (after a summary of your context, or "
+                       "you were resumed), job_next(run=<your run>); if you no longer know your "
+                       "run, job_next() and read what it says.",
+                       "A task that says to take a run over gives your first call, "
+                       "job_next(run=…, take_over=true), exactly.",
+                       "A refusal without a pass_token that does not name your own run, or an "
+                       "answer that no work is waiting: end with its text as your result.",
+                       "keep going until `complete`; a unit left unfinished comes again",
+                       "At complete, end with its text, word for word, as your result, then one "
+                       "line on what was posted in the chat: the `about` of each post or view "
+                       "whose send was delivered, or that nothing was posted."):
+            self.assertIn(phrase, nxt, phrase)
         self.assertNotIn("optional", nxt)
-        self.assertIn('At complete, emit_completion(status="ok", text=<its text>).', nxt)
         import re
-        for gone in (r"\bbatch", r"report_job_progress with its `progress` verbatim",
-                     r"\bturn\b", r"\breport\b"):
+        for gone in (r"\bbatch", r"\bturn\b", r"\breport\b", r"job_id", r"started_by"):
             self.assertIsNone(re.search(gone, nxt), gone)
+        self.assertEqual(set(qa_server.TOOLS["job_next"]["schema"]["properties"]),
+                         {"run", "pass_token", "take_over"})
         status = " ".join(qa_server.TOOLS["job_status"]["description"].split())
         self.assertIn("never a claim", status)
+        self.assertIn("`done` once it completed (it answered `complete`, or another run took "
+                      "it over), with its closing `text`.", status)
+
+    def test_the_desks_tools_describe_the_work_and_its_tasks(self):
+        import qa_server, tools  # noqa: F401
+        req = " ".join(qa_server.TOOLS["request_work"]["description"].split())
+        for phrase in ("or when a schedule's line asks for the check",
+                       "(kind=check, trigger=operator; a schedule's: trigger=cron)",
+                       "before any helper starts",
+                       "`running` (a run not finished: its id, started_at, last_active, "
+                       "closing), `waiting` (requests no run has taken), and the exact task "
+                       "texts `helper_task` and `take_over_task`.",
+                       "Whether to leave a working helper, resume one, or start one with "
+                       "exactly one of those tasks is yours to judge."):
+            self.assertIn(phrase, req, phrase)
+        st = " ".join(qa_server.TOOLS["ask_state"]["description"].split())
+        self.assertIn("ask_state() reads how the accounting work stands", st)
+        self.assertIn("call it once each time a helper you started for the work ends, "
+                      "whatever it said", st)
+        self.assertEqual(qa_server.TOOLS["ask_state"]["schema"]["required"], [])
 
 
 class RefusalsNameNoRemovedTool(StoreCase):

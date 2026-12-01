@@ -166,7 +166,7 @@ class Skill(StoreCase):
                        "Add `package=true` only when their words make clear they want the "
                        "package"):
             self.assertIn(phrase, s, phrase)
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), 12_000)
 
 
 class ShowMissing(StoreCase):

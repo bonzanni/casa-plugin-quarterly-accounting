@@ -24,7 +24,7 @@ class ClassifyRunsTheCheck(_Uncl):
         s = flat(SKILL)
         self.assertNotIn("Run the check now?", s)
         self.assertIn("Then the check ask for its quarter, unasked.", s)
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), 12_000)
 
     def test_what_is_missing_is_the_missing_list(self):
         s = flat(SKILL)

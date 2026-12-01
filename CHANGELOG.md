@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.15.0
+
+Needs Casa 0.390.0. Same store schema (17).
+
+- **The accounting check runs as a helper of the finance specialist's own conversation**,
+  no longer as a separate Casa job. When you ask for a check, or send a document to file,
+  the finance specialist records the ask and starts the work itself; you get the same short
+  answer and, at the end, the same result card.
+- **The weekly check is a schedule addressed to the finance specialist.** It records its
+  check like any other ask, so a schedule that fires while a check is running adds to it
+  instead of starting a second one.
+- **An ask made while a check is finishing is kept.** You are told it starts right after the
+  check that is finishing, and it does. Before, it could be answered "busy just now" and
+  had to be asked again.
+- **A check that stopped halfway is picked up.** When the finance specialist finds that the
+  check it started has ended early, it carries it on or starts a fresh one that takes over
+  what was left; when you stopped the work, it waits for the next ask.
+- **A colleague who asked for the work gets one message when it is done**, saying what was
+  posted in the chat.
+
+### Upgrading from 0.14
+
+1. Update Casa to 0.390.0 or newer first.
+2. Upgrade the plugin while no accounting check is running.
+3. Replace the old job trigger by the new schedule, under the same name: ask the
+   configurator to remove the trigger `quarterly-check` (the one with
+   `job: "quarterly-accounting:work"`) from the assistant, and add
+   `name: quarterly-check, type: cron, schedule: "0 9 * * 1", channel: telegram,
+   to: finance, prompt: "Run the weekly accounting check."`
+4. A check the old version left unfinished is taken over at the first ask; nothing else is
+   needed.
+
 ## 0.14.1
 
 Same store schema (17). Works with the Casa versions 0.14.0 works with.

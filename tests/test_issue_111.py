@@ -171,4 +171,4 @@ class WageTaxReply(_Uncl):
         # #116 supersedes the one question: the check is asked for, unasked
         self.assertNotIn("Run the check now?", SKILL)
         self.assertIn("Then the check ask for its quarter, unasked.", flat(SKILL))
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), 12_000)

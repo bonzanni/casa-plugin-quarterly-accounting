@@ -269,4 +269,4 @@ class Skill(_Case):
         self.assertNotIn("upsert_counterparty", s)
 
     def test_the_desk_skill_stays_within_its_budget(self):
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), 12_000)

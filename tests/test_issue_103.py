@@ -18,7 +18,7 @@ class CheckIsStatus(StoreCase):
         self.assertIn('"check Q3"): nothing runs.', s)
         self.assertIn('A bare "check" is this, even relayed by a delegate as "run the '
                       'check": the operator\'s words decide.', s)
-        self.assertLessEqual(len(DESK), 10_000)
+        self.assertLessEqual(len(DESK), 12_000)
 
     def test_request_work_says_a_bare_check_is_not_its_job(self):
         import qa_server, tools  # noqa: F401

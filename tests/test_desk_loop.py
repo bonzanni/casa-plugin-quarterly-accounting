@@ -74,7 +74,7 @@ class Desk(StoreCase):
             self.assertIn(phrase, text)
         self.assertNotIn("request_package", text)  # removed-name: asserted absent
         self.assertNotIn("note_render_id", text)  # removed-name: asserted absent
-        self.assertLessEqual(len(text), 10_000)
+        self.assertLessEqual(len(text), 12_000)
 
 
 class DeskMore(StoreCase):

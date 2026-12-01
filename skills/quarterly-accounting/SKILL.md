@@ -1,6 +1,6 @@
 ---
 name: quarterly-accounting
-description: Finance's desk for the business books — the operator's questions, replies, files and asks about invoices, receipts, bank payments, what is missing and a quarter's package. Use in any finance turn about accounting (a swipe-reply on a Finance post, a file the operator sent, a delegation about accounting), including a delegation relaying an ask to run the accounting check or quarterly-accounting:work. Not in a turn whose brief carries a `Job id:` line (that is quarterly-job).
+description: Finance's desk for the business books — the operator's questions, replies, files and asks about invoices, receipts, bank payments, what is missing and a quarter's package. Use in any finance turn about accounting (a swipe-reply on a Finance post, a file the operator sent, a delegation about accounting), including a delegation relaying an ask to run the accounting check or quarterly-accounting:work, and a schedule's line asking for the weekly check. Not for a helper whose task says to load quarterly-job.
 ---
 
 # The accounting desk
@@ -97,6 +97,7 @@ Never rename or merge unasked.
 Getting a quarter done (above), a fresh look at the bank and email, or a delegate relaying the operator's ask for that work (even naming `quarterly-accounting:work`):
 `request_work(kind="check", trigger="operator", quarter=<the quarter, when one is
 meant>)`. You start it yourself; never ask the delegate to. Its end card is that quarter's.
+A check a schedule's line asks for: `request_work(kind="check", trigger="cron")`.
 "Send the package", "Give me Q3", "rebuild it", "the package for Q2":
 `get_package(quarter=…)`; a bare "send the package"
 names no quarter: `get_package()` sends the quarter the operator last checked. It sends
@@ -106,13 +107,36 @@ forward it from Telegram.", then `get_package`. The job never sends a package.
 "Show me that invoice", "send me the PDF": `get_document(doc_id=…)` sends that filed
 document as a file; say nothing more after it.
 
-After `request_work`, say its `line` and stop when its `start_job` is null (nothing was
-asked). Otherwise always `start_job` with the ask's `start_job` exactly. Read its result:
-- `pending` → say the ask's `line`;
-- `job_busy` → `ask_state(kind=<the ask's kind>, request_id=<its request_id>)`, and say its
-  `line`;
-- anything else → say "I couldn't start the check (<Casa's message>). Ask again in a
-  minute." The ask stays recorded.
+## The work and its helper
+
+`request_work` and `ask_state()` tell you: `running` (a run that is not finished: its id,
+when it started, its last recorded activity, whether it is closing), `waiting` (requests no
+run has taken), and the exact task texts `helper_task` and `take_over_task`.
+
+The accounting work is done by one helper at a time, and you are the one who knows your
+helpers. After every answer of `request_work` (also one that recorded nothing), and each
+time a helper you started for the work ends (call `ask_state()` once then, whatever the
+helper said), do the one thing that fits. A helper of yours is working on the run: leave
+it, it takes what was recorded. The run's helper ended early and can be resumed: resume it
+and tell it to carry on. Nobody can continue the run (your conversation is new, or that
+helper is gone): start a helper with exactly the `take_over_task`. Nothing is running and
+requests are waiting: start a helper with exactly the `helper_task`.
+
+Two things come before all four. After the person stopped the work, start, resume and take
+over nothing on your own; the next time accounting work is asked for, by them or by a
+schedule, the stopped run is one that nobody continues (what it had taken comes along with
+the take-over). And when a helper ended on a refusal that will come back the same way, do
+not start it again: tell whoever asked what was refused, and leave the request recorded.
+
+Whoever asked always gets an answer. The person, when they asked you directly: the `line`
+now, in your chat. A colleague: one message when the work is done, saying what was posted
+in your chat; and at once, by message, when `request_work` says nothing was recorded or you
+will not start the work. A schedule: nobody, unless something needs the person.
+
+Where you cannot start a helper (you were asked through a delegation): the ask is recorded;
+say that it will be done the next time you run the accounting check, and that the person
+can have it at once by asking you in your own chat. If `request_work` says nothing was
+recorded, say that instead.
 
 ## A file the operator sent
 
@@ -126,7 +150,7 @@ A file on your desk (a reply with a document, a delegation naming a shared path)
    `Read` the shared path: the check reads each document itself.
    An invoice sent together with its own receipt: file both, each as what it is (`invoice`, `receipt`).
 3. ONE `request_work(kind="handover", trigger="operator", doc_ids=[<every doc_id filed>])`
-   for all the files of the turn, then `start_job` as above. Your reply is the ask's `line` and nothing else: no ids, no tool results.
+   for all the files of the turn, then act on its answer as in **The work and its helper**. Your reply is the ask's `line` and nothing else: no ids, no tool results.
 
 ## Sending again
 
@@ -157,7 +181,7 @@ operator asked to erase the accounting store.
 
 - Never retell, reorder or summarise what a tool posted.
 - Never call `job_next`, `decide`, `record_mirror`, `record_not_found`,
-  `import_ledger_export` or any pass tool: those are the job's.
+  `import_ledger_export` or any pass tool: those are the helper's.
 - Never call a button's tool (`verdict`, `apply_reading`, `cancel_reading`,
   `bind_account`): only the operator's tap does.
 - Never ask the operator for an id, a token or a path.

@@ -4,7 +4,7 @@ These pin the load-bearing sentences so an edit cannot quietly drop one.
 
 Two skills: finance's desk (`quarterly-accounting`: answering with a view,
 typed replies, asks, filing a file the operator sent, sending again, setup) and the job's
-(`quarterly-job`: the finance specialist's procedure, one unit at a time)."""
+(`quarterly-job`: a helper's procedure, one unit at a time)."""
 import re
 import unittest
 
@@ -22,15 +22,11 @@ JOB = _read("skills/quarterly-job/SKILL.md")
 EXTERNAL = {"sync", "list_accounts", "list_backups", "export_history", "get_transaction",
             "tag_transaction", "untag_transaction", "add_note", "search_emails", "get_email",
             "download_attachment", "list_attachments", "list_inbound_files",
-            "share_inbound_file", "Read", "WebSearch", "list_transactions",
-            # Casa's job tools: the desk starts the job; the job reports and completes
-            "start_job", "report_job_progress", "emit_completion"}
+            "share_inbound_file", "Read", "WebSearch", "list_transactions"}
 # Sentences the skills tell finance to say in its own words; they reach the operator.
 OPERATOR_LINES = (
     "Packages come here as a file now — forward it from Telegram.",
-    "I couldn't start the check (<Casa's message>). Ask again in a minute.",
 )
-JOB_OPERATOR_LINES = ("Reply in the main chat on the message, or tap its buttons.",)
 NOT_TOOLS = {"workflow", "expected_generation", "pass_token", "render_id", "row_digest",
              "resolves", "candidate_ids", "not_found", "write_error", "observed_tags",
              "observed_notes", "instructions", "speak", "reshow", "true", "false", "filed_refs",
@@ -38,8 +34,10 @@ NOT_TOOLS = {"workflow", "expected_generation", "pass_token", "render_id", "row_
              "remaining_in_cycle", "erase_candidates", "expected_ledger", "receipt_pages",
              "not_fresh", "not_searched",
              # the job's unit fields
-             "documents_first", "page_next", "triage_remaining", "start_job", "end_batch",
-             "delivery_id", "job_busy", "emails_to_list",
+             "documents_first", "page_next", "triage_remaining", "end_batch",
+             "delivery_id", "emails_to_list",
+             # what request_work and ask_state say about the work
+             "helper_task", "take_over_task", "started_at", "last_active",
              # The desk's and the units' answer fields
              "render_ids", "casa_delivery", "package_id",
              # the payment unit's fields
@@ -69,23 +67,22 @@ class TestBothSkills(TempEnv):
         self.assertTrue(SKILL.startswith(
             "---\nname: quarterly-accounting\ndescription: Finance's desk for the business "
             "books"))
-        # The job skill is keyed on what Casa's job brief carries (the background job
-        # "Accounting check" and a `Job id:` line), never on the job's qualified name — a
-        # delegation asking the desk to start the check names quarterly-accounting:work.
+        # The run's skill is for a helper whose task says to load it, never keyed on the
+        # work's qualified name: a delegation asking the desk to start the check names
+        # quarterly-accounting:work.
         self.assertTrue(JOB.startswith("---\nname: quarterly-job\ndescription: "))
         jdesc = JOB.split("---")[1]
-        self.assertNotIn("names the job quarterly-accounting:work", jdesc)
-        self.assertIn('the background job "Accounting check"', jdesc)
-        self.assertIn("`Job id:` line", jdesc)
+        self.assertIn("The procedure for the accounting work that is waiting, for a helper "
+                      "of the finance specialist whose task says to load quarterly-job.", jdesc)
         self.assertIn("A request to start or run the accounting check, even one naming "
-                      "quarterly-accounting:work, is not the job", jdesc)
+                      "quarterly-accounting:work, is not this", jdesc)
         self.assertIn("(skill quarterly-accounting)", jdesc)
         desc = SKILL.split("---")[1]
         self.assertIn("Use in any finance turn about accounting", desc)
         self.assertIn("a delegation relaying an ask to run the accounting check or "
                       "quarterly-accounting:work", desc)                     # #103
-        self.assertIn("Not in a turn whose brief carries a `Job id:` line (that is "
-                      "quarterly-job).", desc)
+        self.assertIn("a schedule's line asking for the weekly check", desc)
+        self.assertIn("Not for a helper whose task says to load quarterly-job.", desc)
         self.assertNotIn("Not inside the", desc)
         # both stay plain YAML scalars: a bare ": " or " #" would break the frontmatter
         for text in (SKILL, JOB):
@@ -158,7 +155,7 @@ class TestBothSkills(TempEnv):
 
     def test_operator_lines_carry_no_machinery(self):
         import views
-        for text, lines in ((SKILL, OPERATOR_LINES), (JOB, JOB_OPERATOR_LINES)):
+        for text, lines in ((SKILL, OPERATOR_LINES),):
             for line in lines:
                 self.assertIn(line, flat(text), line)
                 for word in views.FORBIDDEN:
@@ -168,7 +165,7 @@ class TestBothSkills(TempEnv):
 
 
 class TestDesk(TempEnv):
-    """Finance's desk. The Ellen-era pins (the ask-before-start_job flows, the relay
+    """Finance's desk. The Ellen-era pins (the ask flows of an earlier Casa, the relay
     of job_report's texts, the cancelled/no-id report, notification relays, package
     continuations, refused builds, closed email requests, the Install trigger prompt and
     the 20,000 budget) are deleted with the sections they pinned; the 10,000
@@ -252,18 +249,11 @@ class TestDesk(TempEnv):
                        "bare \"send the package\" names no quarter: `get_package()` sends "
                        "the quarter the operator last checked.",
                        "built now from what the last check knew; say nothing more after it.",
-                       "The job never sends a package.",
-                       "After `request_work`, say its `line` and stop when its `start_job` is "
-                       "null (nothing was asked). Otherwise always `start_job` with the ask's "
-                       "`start_job` exactly.",
-                       "`pending` → say the ask's `line`",
-                       "`job_busy` → `ask_state(kind=<the ask's kind>, request_id=<its "
-                       "request_id>)`, and say its `line`",
-                       "The ask stays recorded."):
+                       "The job never sends a package."):
             self.assertIn(phrase, asks, phrase)
         # 0.11.2: a fresh look at the email is the check ask (#121: asked directly, no reading)
         self.assertIn("a fresh look at the bank and email", asks)
-        self.assertLess(asks.index("`request_work("), asks.index("`start_job`"))
+        self.assertLess(asks.index("`request_work("), asks.index("## The work and its helper"))
         # The desk never builds through the old staging path for a package
         # ask; staging is only "send it again" / "send the last one" (Sending again)
         self.assertNotIn("stage_for_delivery", asks)
@@ -271,7 +261,7 @@ class TestDesk(TempEnv):
         order = ["`list_inbound_files`", "`share_inbound_file(path)`",
                  "`ingest_document(source_path=<the shared path>",
                  '`request_work(kind="handover", trigger="operator", doc_ids=[<every doc_id '
-                 'filed>])`', "then `start_job` as above"]
+                 'filed>])`', "then act on its answer as in **The work and its helper**"]
         pos = [filing.index(k) for k in order]
         self.assertEqual(pos, sorted(pos))
         for phrase in ('source="manual-telegram"', 'extraction_author="desk"',
@@ -303,11 +293,78 @@ class TestDesk(TempEnv):
     def test_the_desk_never_does_the_jobs_work(self):
         never = flat(section(SKILL, "## Never"))
         self.assertIn("Never call `job_next`, `decide`, `record_mirror`, `record_not_found`, "
-                      "`import_ledger_export` or any pass tool: those are the job's.", never)
+                      "`import_ledger_export` or any pass tool: those are the helper's.", never)
         # A handover's filing continuation is the job's; the desk's own filing steps
         # name ingest_document only
         self.assertNotIn("set_aside", never)
         self.assertIn("Never ask the operator for an id, a token or a path.", never)
+
+    def work(self):
+        return flat(section(SKILL, "## The work and its helper", "## A file the operator sent"))
+
+    def test_the_desk_records_a_schedules_check_as_cron(self):
+        asks = flat(section(SKILL, "## Asks", "## The work and its helper"))
+        self.assertIn('`request_work(kind="check", trigger="operator", quarter=<the quarter, '
+                      'when one is meant>)`', asks)
+        self.assertIn("A check a schedule's line asks for: "
+                      '`request_work(kind="check", trigger="cron")`.', asks)
+        filing = flat(section(SKILL, "## A file the operator sent", "## Sending again"))
+        self.assertIn('`request_work(kind="handover", trigger="operator", doc_ids=[<every '
+                      'doc_id filed>])`', filing)
+
+    def test_the_desk_reads_the_facts_of_the_work(self):
+        self.assertIn("`request_work` and `ask_state()` tell you: `running` (a run that is not "
+                      "finished: its id, when it started, its last recorded activity, whether "
+                      "it is closing), `waiting` (requests no run has taken), and the exact "
+                      "task texts `helper_task` and `take_over_task`.", self.work())
+
+    def test_the_desk_does_the_one_thing_that_fits(self):
+        """What to do with the facts is the desk's judgment, stated once as a principle."""
+        w = self.work()
+        for phrase in ("The accounting work is done by one helper at a time, and you are the "
+                       "one who knows your helpers.",
+                       "After every answer of `request_work` (also one that recorded nothing), "
+                       "and each time a helper you started for the work ends (call "
+                       "`ask_state()` once then, whatever the helper said), do the one thing "
+                       "that fits.",
+                       "A helper of yours is working on the run: leave it, it takes what was "
+                       "recorded.",
+                       "The run's helper ended early and can be resumed: resume it and tell it "
+                       "to carry on.",
+                       "Nobody can continue the run (your conversation is new, or that helper "
+                       "is gone): start a helper with exactly the `take_over_task`.",
+                       "Nothing is running and requests are waiting: start a helper with "
+                       "exactly the `helper_task`."):
+            self.assertIn(phrase, w, phrase)
+
+    def test_a_stop_and_a_repeated_refusal_come_before_the_four(self):
+        w = self.work()
+        for phrase in ("Two things come before all four.",
+                       "After the person stopped the work, start, resume and take over nothing "
+                       "on your own; the next time accounting work is asked for, by them or by "
+                       "a schedule, the stopped run is one that nobody continues (what it had "
+                       "taken comes along with the take-over).",
+                       "when a helper ended on a refusal that will come back the same way, do "
+                       "not start it again: tell whoever asked what was refused, and leave the "
+                       "request recorded."):
+            self.assertIn(phrase, w, phrase)
+
+    def test_whoever_asked_always_gets_an_answer(self):
+        w = self.work()
+        for phrase in ("Whoever asked always gets an answer.",
+                       "The person, when they asked you directly: the `line` now, in your chat.",
+                       "A colleague: one message when the work is done, saying what was posted "
+                       "in your chat; and at once, by message, when `request_work` says nothing "
+                       "was recorded or you will not start the work.",
+                       "A schedule: nobody, unless something needs the person."):
+            self.assertIn(phrase, w, phrase)
+
+    def test_the_desk_says_what_happens_where_it_cannot_start_a_helper(self):
+        self.assertIn("Where you cannot start a helper (you were asked through a delegation): "
+                      "the ask is recorded; say that it will be done the next time you run the "
+                      "accounting check, and that the person can have it at once by asking you "
+                      "in your own chat. If `request_work` says nothing was recorded, say that "
+                      "instead.", self.work())
 
 
 class TestJob(TempEnv):
@@ -315,47 +372,66 @@ class TestJob(TempEnv):
         return flat(section(JOB, f"### `{unit}`", nxt))
 
     def the_job(self):
-        return flat(section(JOB, "## The job", "## Units"))
+        return flat(section(JOB, "## The work", "## Units"))
 
     def messages(self):
-        return flat(section(JOB, "**Operator messages**", "## Units"))
+        return flat(section(JOB, "**Messages.**", "## Units"))
 
-    def test_the_job_starts_with_job_next_and_claims_again_without_a_token(self):
+    def test_the_skill_is_a_helpers_and_turns_a_request_back_to_the_desk(self):
+        body = flat(JOB.split("---", 2)[2][:700])
+        self.assertIn("**Only when your task says to load this skill.** Otherwise load skill "
+                      "quarterly-accounting (the desk).", body)
+        self.assertIn('`request_work(kind="check", trigger="operator")`, and the desk starts '
+                      "a helper.", body)
+
+    def test_the_helper_starts_with_job_next_and_keeps_its_run(self):
         job = self.the_job()
-        self.assertIn("The job is one session.", job)
-        self.assertIn("Call `job_next(job_id=<the Job id line of your brief>)` first, and "
-                      "again whenever you hold no `pass_token` (after your context was "
-                      "summarised, or a restart).", job)
+        self.assertIn("call `job_next()` first; it gives `pass_token` and `run`. Keep both.", job)
+        self.assertIn("Whenever you hold no `pass_token` (after your context was summarised, "
+                      "or you were resumed), call `job_next(run=<your run>)`; if you no longer "
+                      "know your run, call `job_next()` and read what it says.", job)
         first_call = re.search(r"`([a-z_]+)\(", job).group(1)
         self.assertEqual(first_call, "job_next")
         for phrase in ("call `job_next(pass_token=…)`",
                        "Keep going until `complete`; what a unit still owes comes again.",
                        "load all a unit needs in ONE `ToolSearch` `select:` call",
-                       # #131: the plugin's end text, never the job's own; the brief's
-                       # Request was the desk's
-                       '`complete` → `emit_completion(status="ok", text=<its text, word for '
-                       'word>)`.',
-                       "Your brief's `Request:` is why the job was started; the desk already "
-                       "did it: never do, answer or report on it.",
-                       "Report progress: `report_job_progress(summary=<the unit's "
-                       "progress.summary>)` after a unit worth telling, at least every 20 "
-                       "units; Casa keeps a long job going only while it reports progress.",
                        "A refusal that this `pass_token` is no longer the current one → "
-                       "`job_next(job_id=…)` for a new one."):
+                       "`job_next(run=<your run>)` for a new one."):
             self.assertIn(phrase, job, phrase)
         for gone in (r"\bbatch", r"\bturn\b", r"`report`", r"topic message", r"job_status",
-                     r"optional"):
+                     r"optional", r"brief", r"job_id"):
             self.assertIsNone(re.search(gone, job), gone)
 
-    def test_operator_messages_are_answered_in_the_session_and_the_job_carries_on(self):
+    def test_a_take_over_task_gives_the_first_call(self):
+        self.assertIn("A task that says to take a run over: your first call is exactly the one "
+                      "it gives.", self.the_job())
+
+    def test_a_refusal_or_nothing_waiting_ends_the_helper(self):
+        job = self.the_job()
+        self.assertIn("A refusal that another run is in progress: if you were doing that run, "
+                      "continue it with its id; otherwise end with the refusal as your result.",
+                      job)
+        self.assertIn("Any other refusal of a `job_next` without `pass_token`, or an answer "
+                      "that no work is waiting, or that the run is no longer the current one: "
+                      "end with it as your result.", job)
+
+    def test_complete_ends_with_its_text_and_what_was_posted(self):
+        """#131: the plugin's end text, word for word; then the helper's one line on what
+        was posted, for a conversation that cannot see the chat."""
+        self.assertIn("`complete` → end with its text, word for word, as your result, and "
+                      "after it one line of your own on what was posted in the chat during the "
+                      "run: for each `post` or `view` unit whose send came back delivered, its "
+                      "`about`; or that nothing was posted. The conversation that started you "
+                      "cannot see the chat, and decides from that line what the person still "
+                      "needs to hear.", self.the_job())
+
+    def test_messages_from_the_conversation_that_started_it(self):
         m = self.messages()
-        self.assertIn("**Operator messages** reach you between your steps, in this same "
-                      "session.", m)
-        self.assertIn("Answer each in text (your text reaches the job's topic), act on it "
-                      "where the job can, then carry on with the job.", m)
-        self.assertIn("Reply in the main chat on the message, or tap its buttons.", m)
-        self.assertIn("Never post a view for a message: `show_view` posts to the operator's "
-                      "main chat, and only the `view` unit calls it.", m)
+        self.assertIn("A message from the conversation that started you may reach you between "
+                      "steps; act on it where the work allows, then carry on. You do not talk "
+                      "to the person.", m)
+        self.assertIn("Never post a view for a message: `show_view` posts to the person's "
+                      "chat, and only the `view` unit calls it.", m)
         self.assertNotIn("Never call `job_next`", m)
         self.assertNotIn("build_review", m)
 
@@ -436,7 +512,7 @@ class TestJob(TempEnv):
     def test_what_a_unit_owes_comes_again(self):
         """Queues; no call budget: what a unit still owes is the server's and comes again,
         also after the session lost its token."""
-        job = flat(section(JOB, "## The job", "**Refusals.**"))
+        job = flat(section(JOB, "## The work", "**Refusals.**"))
         self.assertIn("what a unit still owes comes again.", job)
         self.assertNotIn("filed_refs", JOB)                  # One membership, the server's
         self.assertNotIn("max_files", JOB)
@@ -560,19 +636,19 @@ class TestJob(TempEnv):
     def test_a_refusal_is_followed_by_job_next_and_a_repeated_one_ends_the_job(self):
         """One session: after a refusal the job asks for its next step; the same refusal
         coming back again and again is the model's to judge, and it ends the job."""
-        r = flat(section(JOB, "**Refusals.**", "**Operator messages**"))
+        r = flat(section(JOB, "**Refusals.**", "**Messages.**"))
         self.assertIn("Call `job_next(pass_token=…)` and carry on.", r)
-        self.assertIn('If the same unit keeps coming back refused the same way, stop with '
-                      '`emit_completion(status="failed", text=<what was refused>)`.', r)
+        self.assertIn("If the same unit keeps coming back refused the same way, end with "
+                      "what was refused as your result.", r)
         self.assertNotIn("end the turn", r)
 
     def test_the_job_never_speaks_binds_packages_or_calls_a_protected_tool(self):
         never = flat(section(JOB, "## Never"))
-        self.assertIn("You never speak to the operator, except to answer an operator message",
+        self.assertIn("You never speak to the person; write no commentary between calls.",
                       never)
         # A misrouted desk turn must not conclude the desk is someone else
-        self.assertIn("Never call `request_work` or `start_job`: those asks are made at your "
-                      "desk (skill quarterly-accounting), not by the job.", never)
+        self.assertIn("Never call `request_work`: those asks are made at the desk (skill "
+                      "quarterly-accounting), not by a helper.", never)
         self.assertNotIn("get_package", JOB)            # Never in the job
         self.assertIn("Never fetch or send a package.", never)
         for t in ("set_expectation", "verdict", "apply_reading", "cancel_reading",
