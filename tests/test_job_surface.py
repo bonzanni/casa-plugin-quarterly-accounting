@@ -204,3 +204,60 @@ class RefusalsNameNoRemovedTool(StoreCase):
                                         ledger_instance="whatever")
         self.assertEqual(str(cm.exception), "an import belongs to a pass: pass the "
                                             "pass_token job_next handed out")
+
+
+class WhatAPostIsAbout(StoreCase):
+    """A unit that posts says what its message is about: the first line of the rendering it
+    offers, as the person reads it (views.displayed of the stored text's first line), cut
+    at 120 characters. The helper reports it; it never sees more of the message."""
+
+    def stored_first_line(self, rid) -> str:
+        import views
+        line = self.render_text(rid).split("\n", 1)[0]
+        return views.clip(views.displayed(line), 120)
+
+    def offered(self, units, kind):
+        u = [x for x in units if x["unit"] == kind][-1]
+        return u, (u["render_id"] if kind == "view" else u["render_ids"][0])
+
+    def test_every_unit_that_posts_says_what_its_message_is_about(self):
+        from tests.sim_job import JobDriver
+        self.bind()
+        drv = JobDriver(self, payments=1)
+        # an actionable result: the end card, as a view
+        u, rid = self.offered(drv.run_job(), "view")
+        self.assertEqual(u["about"], self.stored_first_line(rid))
+        self.assertTrue(u["about"].startswith("Q3 checked · 1 payment"), u["about"])
+        # a run that never progresses, scheduled three times in a row: its pending alert
+        # is posted alone
+        real, drv._payment = drv._payment, (lambda u, token: None)
+        for _ in range(3):
+            units = drv.run_job(started_by="scheduled")
+        u, alert = self.offered(units, "post")
+        self.assertEqual(self.conn.execute("SELECT kind FROM alerts WHERE render_id=?",
+                                           (alert,)).fetchone()[0], "run-incomplete")
+        self.assertEqual(u["about"], self.stored_first_line(alert))
+        self.assertIn("search incomplete", u["about"])
+        alert_about = u["about"]
+        # a plain result: everything accounted for, nothing to tap
+        drv._payment = real
+        self.setUp()
+        self.bind()
+        drv = JobDriver(self, payments=1)
+        drv.gmail.invoice("Zapier", 1000, "EUR", "2026-07-05", "ORIGINAL")
+        u, plain = self.offered(drv.run_job(), "post")
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM alerts WHERE render_id=?",
+                                            (plain,)).fetchone())
+        self.assertEqual(u["about"], self.stored_first_line(plain))
+        self.assertTrue(u["about"].startswith("Q3 complete"), u["about"])
+        self.assertNotEqual(u["about"], alert_about)
+
+    def test_about_is_cut_at_120_characters(self):
+        import loop
+        long = "**" + "Zapier " * 40 + "** · 1 Dec 09:00:00\nsecond line"
+        rid = self.insert_render("end", long)
+        about = loop.about(self.conn, rid)
+        self.assertEqual(len(about), 120)
+        self.assertEqual(about, ("Zapier " * 40)[:119] + "…")
+        short = self.insert_render("end", "**Q3 checked** · 1 Dec 09:00:00\nmore")
+        self.assertEqual(loop.about(self.conn, short), "Q3 checked · 1 Dec 09:00:00")

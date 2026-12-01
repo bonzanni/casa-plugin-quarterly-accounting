@@ -214,7 +214,8 @@ class Cards(LoopCase):
             run = self.conn.execute("SELECT * FROM runs WHERE job_id=?",
                                     (self.job_id,)).fetchone()
             self.assertEqual(loop._post_unit(self.conn, self.job_id, run),
-                             {"unit": "post", "render_ids": [rid]})
+                             {"unit": "post", "render_ids": [rid],
+                              "about": loop.about(self.conn, rid)})
 
     def test_a_pending_payment_of_that_amount_is_named_not_denied(self):
         import cards
