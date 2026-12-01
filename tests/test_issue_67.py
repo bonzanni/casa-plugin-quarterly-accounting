@@ -22,9 +22,9 @@ class Case(StoreCase):
         self.bind()
         self.drv = JobDriver(self, payments=3)       # Zapier 10.00 Jul, 20.00 Aug, 30.00 Sep
         with self.patch_clock(NOW):
-            self.drv.run_job("aaaaaaaa-1")            # the full check: all three missing
+            self.drv.run_job()            # the full check: all three missing
         self.pids = [r[0] for r in self.conn.execute(
-            "SELECT pid FROM run_work WHERE job_id='aaaaaaaa-1' ORDER BY pid")]
+            "SELECT pid FROM run_work WHERE job_id=? ORDER BY pid", (self.drv.run,))]
         self.searches = len(self.drv.gmail.searches)
         self.bank_calls = len(self.drv.bank_log)
 
@@ -32,17 +32,19 @@ class Case(StoreCase):
         import asks
         return asks.request_work(self.conn, "handover", "operator", doc_ids=list(docs))
 
-    def go(self, job_id="bbbbbbbb-2", started_by="operator"):
+    def go(self):
+        """The next run (the driver's latest: card and work read it)."""
         with self.patch_clock(NOW):
-            return self.drv.run_job(job_id, started_by=started_by)
+            return self.drv.run_job()
 
-    def card(self, job_id="bbbbbbbb-2"):
-        dep = self.drv.posted_end(job_id)
+    def card(self):
+        dep = self.drv.posted_end()
         return untag(dep["text"]), [b["label"] for b in dep["buttons"]]
 
-    def work(self, job_id="bbbbbbbb-2"):
+    def work(self):
         return [tuple(r) for r in self.conn.execute(
-            "SELECT pid, why, outcome FROM run_work WHERE job_id=? ORDER BY pid", (job_id,))]
+            "SELECT pid, why, outcome FROM run_work WHERE job_id=? ORDER BY pid",
+            (self.drv.run,))]
 
     def no_sweep(self, units):
         self.assertFalse(set(kinds(units)) & set(SWEEP), kinds(units))
@@ -75,7 +77,7 @@ class OneUnreadInvoice(Case):
         doc = self.drv.file_unread("INV-71", "Zapier", 2000, document_date="2026-08-04")
         self.give(doc)
         self.go()
-        self.assertIn("matched automatically", self.drv.posted_end("bbbbbbbb-2")["text"])
+        self.assertIn("matched automatically", self.drv.posted_end()["text"])
         # the usual way: the payment's own card ("show me the Zapier payment") has [Wrong]
         import json, qa_server, tools  # noqa: F401
         from tests.fakebroker import FakeBroker
@@ -90,7 +92,7 @@ class OneUnreadInvoice(Case):
     def test_the_payment_unit_of_a_handover_run_offers_no_search(self):
         doc = self.drv.file_unread("INV-8", "Zapier", 1000, document_date="2026-07-04")
         self.give(doc)
-        u = self.drv.to_unit("bbbbbbbb-2", "payment")
+        u = self.drv.to_unit("payment")
         self.assertEqual(u["searches_left"], 0)
         self.assertEqual(u["handed_over"], [doc])
         import work
@@ -104,7 +106,7 @@ class QuarterAndCopies(Case):
     def test_the_package_is_the_backed_payments_quarter_not_the_newest(self):
         self.drv.add_payments(["2026-10-02"])          # the newest payment is Q4's
         with self.patch_clock(NOW):
-            self.drv.run_job("aaaaaaaa-3")
+            self.drv.run_job()
         doc = self.drv.file_unread("INV-15", "Zapier", 2000, document_date="2026-08-04")
         self.give(doc)
         self.go()
@@ -116,13 +118,13 @@ class QuarterAndCopies(Case):
     def test_a_copy_of_a_held_invoice_is_reported_and_not_worked_again(self):
         a = self.drv.file_unread("OA-7", "Zapier", 2000, document_date="2026-08-04")
         self.give(a)
-        self.go("bbbbbbbb-2")                          # proposed for the 20.00 payment
+        self.go()                                      # proposed for the 20.00 payment
         c = self.drv.file_unread("OA-7", "Zapier", 2000, document_date="2026-08-04")
         self.give(c)
-        units = self.go("bbbbbbbb-3")
+        units = self.go()
         self.assertEqual(kinds(units), ["reading", "post", "complete"])
-        self.assertEqual(self.work("bbbbbbbb-3"), [])
-        text, _ = self.card("bbbbbbbb-3")
+        self.assertEqual(self.work(), [])
+        text, _ = self.card()
         self.assertIn(f"Zapier · 4 Aug · EUR 20.00: already filed as \\#{a}.", text)
 
 
@@ -130,7 +132,7 @@ class NothingFits(Case):
     def test_it_says_so_with_its_reading_and_offers_no_package(self):
         self.drv.add_payments(["2026-10-02"])          # the newest payment is Q4's
         with self.patch_clock(NOW):
-            self.drv.run_job("aaaaaaaa-3")
+            self.drv.run_job()
         before = len(self.drv.gmail.searches)
         doc = self.drv.file_unread("INV-9", "Zapier", 9999, document_date="2026-09-20")
         self.give(doc)
@@ -195,12 +197,12 @@ class Reissue(Case):
         a = self.drv.file_unread("OR-1", "Zapier", 2000, document_date="2026-08-05")
         self.drv.printed[a]["recipient"] = "J. de Vries"
         self.give(a)
-        self.go("bbbbbbbb-2")
+        self.go()
         pid = self.pids[1]            # it holds OR-1 (proposed): a held document
         b = self.drv.file_unread("OR-1", "Zapier", 2000, document_date="2026-08-05")
         self.drv.printed[b]["recipient"] = "Voorbeeld BV"
         self.give(b)
-        units = self.go("bbbbbbbb-3")
+        units = self.go()
         self.no_sweep(units)
         import documents
         self.assertIsNone(documents.duplicate_of(self.conn, b))
@@ -210,7 +212,7 @@ class Reissue(Case):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM replace_questions WHERE"
                                            " new_doc_id=? AND state='open'", (b,)).fetchone()[0],
                          1)
-        text, _ = self.card("bbbbbbbb-3")
+        text, _ = self.card()
         self.assertIn("Zapier · 5 Aug · EUR 20.00: its payment already has a document — Review "
                       "asks which to keep.", text)
 
@@ -232,10 +234,33 @@ class DeskFiling(Case):
 
 
 class Scope(Case):
-    def test_a_scheduled_run_that_finds_a_queued_handover_still_checks_everything(self):
+    def started_by(self):
+        return self.conn.execute("SELECT started_by FROM runs WHERE job_id=?",
+                                 (self.drv.run,)).fetchone()[0]
+
+    def test_a_schedules_check_queued_beside_an_operators_handover_checks_everything(self):
+        """The operator's handover makes the run the operator's; the schedule's check taken
+        with it widens the run to the full check, the handed document read first."""
+        import asks
         doc = self.drv.file_unread("INV-11", "Zapier", 2000, document_date="2026-08-04")
         self.give(doc)
-        units = self.go(started_by="scheduled")
+        asks.request_work(self.conn, "check", "cron")       # the schedule's own ask
+        units = self.go()
+        self.assertEqual(self.started_by(), "operator")
+        self.assertIn("probes", kinds(units))
+        self.assertLess(kinds(units).index("reading"), kinds(units).index("probes"))
+
+    def test_a_scheduled_run_that_takes_a_handover_alone_still_checks_everything(self):
+        """A run that takes no operator's request is scheduled; one that takes a handover
+        alone records its own check too, so it checks everything."""
+        import asks
+        doc = self.drv.file_unread("INV-15", "Zapier", 2000, document_date="2026-08-04")
+        asks.request_work(self.conn, "handover", "cron", doc_ids=[doc])
+        units = self.go()
+        self.assertEqual(self.started_by(), "scheduled")
+        self.assertEqual(sorted(tuple(r) for r in self.conn.execute(
+            "SELECT kind, trigger FROM work_requests WHERE pass_id=(SELECT pass_id FROM runs"
+            " WHERE job_id=?)", (self.drv.run,))), [("check", "cron"), ("handover", "cron")])
         self.assertIn("probes", kinds(units))
         self.assertLess(kinds(units).index("reading"), kinds(units).index("probes"))
 
@@ -244,10 +269,10 @@ class Scope(Case):
         doc = self.drv.file_unread("INV-12", "Zapier", 2000, document_date="2026-08-04")
         self.give(doc)
         with self.patch_clock(NOW):
-            self.drv.to_unit("bbbbbbbb-2", "payment")
+            self.drv.to_unit("payment")
             self.drv.do(self.drv.last, self.drv.token)          # the handed one, proposed
             asks.request_work(self.conn, "check", "operator")
-            units = self.drv._loop("bbbbbbbb-2")
+            units = self.drv._loop()
         self.assertIn("probes", kinds(units))
         self.assertIn("filing", kinds(units))
         self.assertGreater(len(self.drv.gmail.searches), self.searches)
@@ -262,13 +287,13 @@ class Scope(Case):
         self.drv.printed[a]["recipient"] = "Person"
         self.give(a)
         with self.patch_clock(NOW):
-            u = self.drv.to_unit("bbbbbbbb-2", "payment")
+            u = self.drv.to_unit("payment")
             self.drv.do(u, self.drv.token)
             b = self.drv.file_unread("R1-1", "Zapier", 2000, document_date="2026-08-04")
             self.drv.printed[b]["recipient"] = "Company"
             self.give(b)
             asks.request_work(self.conn, "check", "operator")
-            units = self.drv._loop("bbbbbbbb-2")
+            units = self.drv._loop()
         offered = [u for u in units if u["unit"] == "payment" and b in u["handed_over"]]
         self.assertEqual(len(offered), 1)
 
@@ -277,18 +302,18 @@ class Scope(Case):
         a check joins — the full check hands the changed payment out again."""
         import asks
         no = self.drv.pay_once("Acme", 4000, "2026-08-04")
-        self.go("aaaaaaaa-4")
+        self.go()
         pid = self.drv.pid_of(no)
         d = self.drv.file_unread("R2-A", "Acme", 4000, document_date="2026-08-04")
         self.give(d)
         with self.patch_clock(NOW):
-            u = self.drv.to_unit("bbbbbbbb-2", "payment")
+            u = self.drv.to_unit("payment")
             self.assertEqual(u["pid"], pid)
             self.drv.do(u, self.drv.token)
             self.drv._spec[no]["amount"] = 4500
             self.drv._fetch_spec()
             asks.request_work(self.conn, "check", "operator")
-            units = self.drv._loop("bbbbbbbb-2")
+            units = self.drv._loop()
         again = [u for u in units if u["unit"] == "payment" and u["pid"] == pid]
         self.assertEqual([(u["amount_minor"], u["why"]) for u in again], [(4500, "changed")])
 
@@ -301,19 +326,19 @@ class Scope(Case):
         doc = drv.file_unread("INV-13", "Zapier", 1000)
         self.give(doc)
         with self.patch_clock(NOW):
-            units = drv.run_job("cccccccc-1")
+            units = drv.run_job()
         self.assertIn("probes", kinds(units))
         self.assertIsNotNone(job)
 
-    def test_a_claim_without_a_starter_line_adds_no_check(self):
+    def test_an_operators_handover_alone_adds_no_check(self):
         import job
         doc = self.drv.file_unread("INV-14", "Zapier", 2000)
         self.give(doc)
         with self.patch_clock(NOW):
-            job.claim(self.conn, "dddddddd-1", started_by=None)
+            _, run = job.claim(self.conn)
         self.assertEqual([r[0] for r in self.conn.execute(
             "SELECT kind FROM work_requests WHERE pass_id=(SELECT pass_id FROM runs WHERE"
-            " job_id='dddddddd-1')")], ["handover"])
+            " job_id=?)", (run,))], ["handover"])
 
 
 class Desk(Case):

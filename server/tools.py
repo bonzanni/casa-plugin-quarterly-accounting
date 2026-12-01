@@ -492,58 +492,73 @@ def t_import(args):
 
 # --- the job -------------------------------------------------
 @register("job_next",
-          "The job's next step. Call job_next(job_id=<your brief's `Job id:` line>, "
-          "started_by=<the line right after your brief's first `Job id:` line, verbatim, "
-          "when it is a `Started by:` line; else omit it>) first, and again whenever you "
-          "hold no pass_token (after a summary of your context, or a restart) — it gives you "
-          "a pass_token; then after each unit job_next(pass_token=…). Do exactly the unit it "
-          "returns: probes, snapshot, erasures, filing, payment, mirror, view, post — and "
-          "keep going until `complete`; a unit left unfinished comes again. Operator "
-          "messages arrive between steps: answer them in text, act on them, carry on. Report "
-          "progress as you work: report_job_progress(summary=<the unit's progress.summary>) "
-          "after a unit worth telling, and at least every 20 units — Casa keeps a long job "
-          "going only while it reports progress. At complete, emit_completion(status=\"ok\", text=<its text>). "
-          "`view` → show_view(render_id); "
+          "The accounting work's next step, for a helper whose task says to load "
+          "quarterly-job. Call job_next() first: it gives a pass_token and the run's id "
+          "(`run`); keep both. Then after each unit job_next(pass_token=…). Whenever you hold "
+          "no pass_token (after a summary of your context, or you were resumed), "
+          "job_next(run=<your run>); if you no longer know your run, job_next() and read what "
+          "it says. A task that says to take a run over gives your first call, "
+          "job_next(run=…, take_over=true), exactly. A refusal that there is no unfinished run "
+          "with that id: call job_next() once more with no run. Any other refusal without a "
+          "pass_token that does not name your own run (no work is waiting, among them): end "
+          "with its text as your result. Do exactly the unit it returns: reading, probes, "
+          "snapshot, erasures, filing, payment, mirror, view, post — "
+          "and keep going until `complete`; a unit left unfinished comes again. At every "
+          "complete (also the one a take-over with nothing to carry gives), end with its text, word for word, as your result, then one line on what was posted "
+          "in the chat: the `about` of each post or view whose send was delivered, or that "
+          "nothing was posted. `view` → show_view(render_id); "
           "on its receipt mark_rendering_delivered(render_id). `post` → "
           "post_results(render_ids); on its receipt mark_rendering_delivered(render_ids). A "
           "withheld post marks nothing — call job_next: it is offered again, at most twice.",
-          obj({"job_id": S, "pass_token": TOKEN,
-               "started_by": {"type": "string", "description": "with job_id: "
-                              "Casa's `Started by:` line, the one right after the first "
-                              "`Job id:` line of your brief, copied verbatim"}}))
+          obj({"run": S, "pass_token": TOKEN, "take_over": B}))
 def t_job_next(args):
     import job
+    # a take-over is asked for with exactly true or false: anything else claims nothing
+    take_over = _bool(args, "take_over") if "take_over" in args else False
     tok = _int(args, "pass_token")
     if tok is None:
-        _need(args, "job_id")
-        tok = job.claim(conn(), args["job_id"], started_by=args.get("started_by"))
+        run = args.get("run")
+        if run is not None and not take_over:
+            # a completed run is answered from the store: no claim, no token
+            said = job.status(conn(), run)
+            if said["done"]:
+                return _deliverable("job_next", {"unit": "complete", "text": said["text"],
+                                                 "run": run})
+        claimed = job.claim(conn(), run, take_over)
+        if claimed is None:
+            # the take-over closed the older run (committed) and nothing was queued to start
+            return {"unit": "complete", "text": job.NOTHING_WAITING, "run": None}
+        tok = claimed[0]
     return _deliverable("job_next", job.next_unit(conn(), tok))
 
 
 @register("job_status",
-          "Read-only, never a claim: may this job end now? `done` once job_next answered "
-          "`complete`, with the completion's `text`; then emit_completion(status=\"ok\", "
-          "text=<its text>).",
-          obj({"job_id": S}, ("job_id",)))
+          "Read-only, never a claim: is this run finished? `done` once it completed (it "
+          "answered `complete`, or a take-over closed it), with its closing `text`.",
+          obj({"run": S}, ("run",)))
 def t_job_status(args):
     import job
-    _need(args, "job_id")
-    return job.status(conn(), args["job_id"])
+    _need(args, "run")
+    return job.status(conn(), args["run"])
 
 
 @register("request_work",
-          "Your desk's way to start the accounting check when the operator asks for the "
-          "work, also relayed by a delegate (even naming quarterly-accounting:work). A bare "
+          "Your desk's way to ask for the accounting work when the operator asks for the "
+          "work, also relayed by a delegate (even naming quarterly-accounting:work), or when "
+          "a schedule's line asks for the check. A bare "
           "\"check Q3\" asks where the quarter stands: show_view(view=\"open\", quarter=\"2026-Q3\"), "
           "not this. "
-          "Record a check (kind=check, trigger=operator) or a filed document handed over "
-          "(kind=handover, trigger=operator, doc_ids) BEFORE start_job — getting a quarter "
-          "done carries quarter (one before the books' start moves the start, no question "
-          "asked; a null start_job: say `line`, nothing was asked); then start_job with "
-          "the returned start_job; then say the result's reading: "
-          "pending → `line`; job_busy → ask_state(kind, request_id) and say its line; "
-          "anything else → \"I couldn't start the check (<Casa's message>). Ask again in "
-          "a minute.\"",
+          "Record a check (kind=check, trigger=operator; a schedule's: trigger=cron) or a "
+          "filed document handed over (kind=handover, trigger=operator, doc_ids) before any "
+          "helper starts — getting a quarter done carries quarter (one before the books' "
+          "start moves the start, no question asked, when no run is unfinished; while one "
+          "is, nothing is recorded and the person asks again once the check has finished). "
+          "The answer's `line` is for whoever "
+          "asked (a null request_id: nothing was recorded), and it says how the work stands: "
+          "`running` (a run not finished: its id, started_at, last_active, closing), "
+          "`waiting` (requests no run has taken), and the exact task texts `helper_task` and "
+          "`take_over_task`. Whether to leave a working helper, resume one, or start one "
+          "with exactly one of those tasks is yours to judge.",
           obj({"kind": S, "trigger": S, "doc_ids": AI, "quarter": Q}, ("kind", "trigger")))
 def t_request_work(args):
     import asks
@@ -553,12 +568,14 @@ def t_request_work(args):
 
 
 @register("ask_state",
-          "Read-only: will the running accounting job take this ask? Say its `line`.",
-          obj({"kind": S, "request_id": I}, ("kind", "request_id")))
+          "Read-only. ask_state() reads how the accounting work stands — `running`, "
+          "`waiting`, `helper_task`, `take_over_task`, as request_work gives them; call it "
+          "once each time a helper you started for the work ends, whatever it said. With an "
+          "ask's kind and request_id, also that ask's `state` and the `line` to say.",
+          obj({"kind": S, "request_id": I}))
 def t_ask_state(args):
     import asks
-    _need(args, "kind", "request_id")
-    return asks.ask_state(conn(), args["kind"], _int(args, "request_id"))
+    return asks.ask_state(conn(), args.get("kind"), _int(args, "request_id"))
 
 
 @register("set_aside",

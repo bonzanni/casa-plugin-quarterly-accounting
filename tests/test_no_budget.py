@@ -9,13 +9,13 @@ from tests._base import StoreCase
 from tests.sim_job import Interrupted, JobDriver
 
 
-def quarter(test, n, job_id, mode):
+def quarter(test, n, mode):
     drv = JobDriver(test, payments=n)
     for i in range(n):
         drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"ZAP-{i + 1}")
     drv.calls_mode = mode
     drv.interrupt_at = 80                         # the session loses its token every 80 calls
-    units = drv.run_job(job_id)
+    units = drv.run_job()
     return drv, units
 
 
@@ -29,13 +29,13 @@ class NoBudget(StoreCase):
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall())
 
     def test_f3_5_a_model_sending_running_totals_finishes_the_quarter(self):
-        drv, _ = quarter(self, 83, "b0b0b0b0-05", "total")
+        drv, _ = quarter(self, 83, "total")
         self.assertEqual(self.statuses(), {"matched": 83})
         self.assertLessEqual(len(drv.segment_calls), 12, drv.segment_calls)
 
     def test_f3_6_no_unit_ends_a_segment(self):
         """No `end-batch`: every segment but the last runs until the session is interrupted."""
-        drv, units = quarter(self, 83, "b0b0b0b0-06", None)
+        drv, units = quarter(self, 83, None)
         self.assertNotIn("end-batch", [u["unit"] for u in units])  # removed-name: asserted absent
         self.assertEqual(drv.interruptions, len(drv.segment_calls) - 1)
         self.assertTrue(all("max_calls" not in u for u in units))  # removed-name: asserted absent
@@ -55,7 +55,7 @@ class NoBudget(StoreCase):
             return out
         drv._file_vendor = cut_after_filing
         drv.interrupt_at = 80
-        units = drv.run_job("b0b0b0b0-07")
+        units = drv.run_job()
         self.assertEqual(drv.interruptions, 1)
         first = next(u for u in units if u["unit"] == "payment")
         after = [u for u in units if u["pass_token"] != first["pass_token"]]
@@ -85,13 +85,13 @@ class NoBudget(StoreCase):
             return real(u, token)
         drv._mirror = cut_mid_chunk
         drv.interrupt_at = 80
-        units = drv.run_job("b0b0b0b0-08")
+        units = drv.run_job()
         self.assertEqual(len(cuts), 3)
         self.assertTrue(all(len(u["calls"]) <= 8 for u in units if u["unit"] == "mirror"))
         notes = collections.Counter(a for t, a in drv.bank_log if t == "add_note")
         repeated = sum(n - 1 for n in notes.values())
         self.assertLessEqual(repeated, 8 * len(cuts))
-        again = drv.run_job("b0b0b0b0-09", started_by="scheduled")      # nothing left owed
+        again = drv.run_job(started_by="scheduled")      # nothing left owed
         self.assertEqual(sum(len(u["calls"]) for u in again if u["unit"] == "mirror"), 0)
 
 
@@ -120,7 +120,7 @@ class OneDeliveryAfterAnInterruption(StoreCase):
         with FakeBroker() as b:
             b.honour_keys = True
             drv.broker = b
-            units = drv.run_job("b0b0b0b0-0b")
+            units = drv.run_job()
         views = [u for u in units if u["unit"] == "view"]
         self.assertEqual([u["render_id"] for u in views], cut * 2)       # re-handed once
         keyed = [d for d in b.deposits if (d.get("key") or "").startswith("view:")

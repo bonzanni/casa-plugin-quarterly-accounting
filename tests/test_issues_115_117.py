@@ -13,6 +13,7 @@ from tests.test_issue_111 import _Uncl, flat
 import cards
 import db
 import views
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -24,7 +25,7 @@ class ClassifyRunsTheCheck(_Uncl):
         s = flat(SKILL)
         self.assertNotIn("Run the check now?", s)
         self.assertIn("Then the check ask for its quarter, unasked.", s)
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), DESK_SKILL_MAX)
 
     def test_what_is_missing_is_the_missing_list(self):
         s = flat(SKILL)

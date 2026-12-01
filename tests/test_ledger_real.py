@@ -17,12 +17,15 @@ class Base(StoreCase):
         self.bind(account=bankfeed.Ledger.ACCOUNT)
 
     def imp(self):
-        t = self.pass_(generation=self.bf.generation(), registered=self.bf.registered(),
-                       instance=self.bf.instance())
+        self.intended += 1
+        t = self.next_check(generation=self.bf.generation(), registered=self.bf.registered(),
+                            instance=self.bf.instance())
         path = self.bf.export()
-        return ledger.import_ledger_export(self.conn, path=path, token=t,
-                                           ledger_instance=self.bf.last_export_instance,
-                                           acq=self.acq)
+        out = ledger.import_ledger_export(self.conn, path=path, token=t,
+                                          ledger_instance=self.bf.last_export_instance,
+                                          acq=self.acq)
+        self.check_runs()
+        return out
 
 
     def live(self):

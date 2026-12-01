@@ -6,14 +6,12 @@ import json
 
 from tests._base import StoreCase
 
-A, B = "aaaaaaaa-1", "bbbbbbbb-2"
-
 
 class Posts(StoreCase):
     def test_an_operator_check_ends_with_its_status_view_then_complete(self):
         import asks, job
         asks.request_work(self.conn, "check", "operator")
-        units = self.drive(A, deliver=True)          # the simulator marks each receipt
+        units = self.drive(deliver=True)          # the simulator marks each receipt
         kinds = [u["unit"] for u in units]
         self.assertIn("view", kinds)
         self.assertEqual(kinds[-1], "complete")
@@ -22,7 +20,7 @@ class Posts(StoreCase):
     def test_a_stop_line_is_posted_before_complete(self):
         import asks, job
         asks.request_work(self.conn, "check", "operator")
-        units = self.drive(A, deliver=True, bank_tools=False)   # the pass stops
+        units = self.drive(deliver=True, bank_tools=False)   # the pass stops
         kinds = [u["unit"] for u in units]
         # its one message (#93: nothing to tap: plain), then complete
         self.assertEqual(kinds, ["probes", "post", "complete"])
@@ -34,7 +32,7 @@ class Posts(StoreCase):
         """Review Focus 4: the channel is broken — nothing is ever marked delivered."""
         import asks, job
         asks.request_work(self.conn, "check", "operator")
-        units = self.drive(A, deliver=False)
+        units = self.drive(deliver=False)
         handed = {}
         for u in units:
             for rid in u.get("render_ids") or ([u["render_id"]] if u.get("render_id") else []):
@@ -70,7 +68,7 @@ class Posts(StoreCase):
                                      quarter="2026-Q3", reason="x" * 250, pass_id="")
         said = []
         for n in range(12):
-            units = self.drive(f"aaaaaaaa-{n:02x}", deliver=True)
+            units = self.drive(deliver=True)
             self.assertEqual(units[-1]["unit"], "complete")
             (msg,) = [u for u in units if u["unit"] in ("view", "post")]
             rid = msg.get("render_id") or msg["render_ids"][0]
@@ -85,15 +83,15 @@ class Posts(StoreCase):
     def test_job_status_is_not_done_while_a_post_is_owed(self):
         import asks, job
         asks.request_work(self.conn, "check", "operator")
-        self.drive(A, deliver=True, stop_before="view")
-        self.assertFalse(job.status(self.conn, A)["done"])
+        self.drive(deliver=True, stop_before="view")
+        self.assertFalse(job.status(self.conn, self.job_id)["done"])
 
     def test_a_package_uncertain_notice_raised_at_a_claim_is_in_the_runs_message(self):
         """The claim recovers a stalled staged send as uncertain; its notice is in the
         run's one message (alert lines join it, bound by scope['alerts'])."""
         import json
         self.staged_package(lapsed=True)
-        units = self.drive(A, deliver=True)
+        units = self.drive(deliver=True)
         (msg,) = [u for u in units if u["unit"] in ("view", "post")]
         rid = msg.get("render_id") or msg["render_ids"][0]
         scope = json.loads(self.conn.execute("SELECT scope_json FROM renders WHERE"

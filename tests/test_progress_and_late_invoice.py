@@ -35,18 +35,18 @@ class InterruptedSessions(StoreCase):
             return out
         drv._file_vendor = long_reads
         drv.interrupt_at = 80
-        drv.run_job("e4e4e4e4-a1")
+        drv.run_job()
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents").fetchone()[0], 12)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_items WHERE"
                                            " state='queued'").fetchone()[0], 0)
 
     def test_a_payment_handed_before_an_interruption_comes_again(self):
         """The first payment is worked; the second is handed, then the session loses its
-        token. The same job id claims again: the old token is refused, and the new claim's
+        token. The same run claims again: the old token is refused, and the new claim's
         first unit is that second payment."""
         import job
         drv = JobDriver(self, payments=2)
-        drv.claim("e4e4e4e4-a2")
+        drv.claim()
         seen = 0
         for _ in range(20):
             u = drv.next()
@@ -57,7 +57,7 @@ class InterruptedSessions(StoreCase):
                     break
             drv.do(u, drv.token)
         handed, old = u, drv.token
-        tok = job.claim(self.conn, "e4e4e4e4-a2", started_by="Started by: operator")
+        tok = drv.claim_again()
         with self.assertRaisesRegex(db.Refusal, "no longer the current one"):
             job.next_unit(self.conn, old)
         u = job.next_unit(self.conn, tok)

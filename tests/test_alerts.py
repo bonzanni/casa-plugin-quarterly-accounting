@@ -32,25 +32,25 @@ class TestAlerts(StoreCase):
     def test_gmail_failure_speaks_once_per_occurrence(self):
         """Said once the probe failed on GMAIL_RUNS runs in a row, once per streak."""
         for _ in range(2):
-            t = self.pass_()
+            t = self.pass_(take_over=True)
             passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
             self.assertIsNone(self.finish(t))                  # under the threshold
-        t = self.pass_()
+        t = self.pass_(take_over=True)
         passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
         speak = self.finish(t)
         self.assertIn("Gmail", speak["text"])
         views.mark_rendering_delivered(self.conn, speak["render_id"])
-        t = self.pass_()
+        t = self.pass_(take_over=True)
         passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
         self.assertIsNone(self.finish(t))                      # same streak: silent
-        t = self.pass_()
+        t = self.pass_(take_over=True)
         passes.record_probe(self.conn, t, "gmail", True)
         self.assertIsNone(self.finish(t))                      # no "all better" message
         for _ in range(2):
-            t = self.pass_()
+            t = self.pass_(take_over=True)
             passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
             self.assertIsNone(self.finish(t))
-        t = self.pass_()
+        t = self.pass_(take_over=True)
         passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
         self.assertIsNotNone(self.finish(t))                   # a new streak
 
@@ -63,7 +63,7 @@ class TestAlerts(StoreCase):
         self.stale_sync()
         first = self.finish(self.pass_())
         self.assertIn("Bank not synced since 2 Jan · bank-feed needs attention", first["text"])
-        self.assertIsNotNone(self.finish(self.pass_()))        # the first send never landed
+        self.assertIsNotNone(self.finish(self.pass_(take_over=True)))        # the first send never landed
 
     def test_bound_account_gone(self):
         t = self.pass_(accounts=[{"account_id": "other", "category": "company", "label": "X"}])
@@ -96,7 +96,7 @@ class TestAlerts(StoreCase):
         self.assertIn("books-2026-Q3-2026-10-14.zip", speak["text"])
         self.assertIn("Adobe · EUR 54.45 · 14 Jul", speak["text"])
         views.mark_rendering_delivered(self.conn, speak["render_id"])
-        self.assertIsNone(self.finish(self.pass_()))
+        self.assertIsNone(self.finish(self.pass_(take_over=True)))
         del pk
 
 
@@ -216,7 +216,7 @@ class TestOversizedParkedRendering(StoreCase):
         with db.tx(self.conn):                  # what pre-fix code could have saved
             self.conn.execute("UPDATE renders SET text=? WHERE render_id=?",
                               ("x" * (views.BODY_LIMIT + 1), first["render_id"]))
-        t = self.pass_()
+        t = self.pass_(take_over=True)
         gmail_failed(self, t, "invalid_grant")
         again = self.end_and_speak()
         self.assertNotEqual(again["render_id"], first["render_id"])

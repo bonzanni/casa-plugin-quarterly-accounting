@@ -27,13 +27,16 @@ class Surface(StoreCase):
 
     def test_version_and_floor(self):
         m = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-        self.assertEqual(m["version"], "0.14.1")
+        self.assertEqual(m["version"], "0.15.0")
         import version
-        self.assertEqual(version.PLUGIN_VERSION, "0.14.1")
+        self.assertEqual(version.PLUGIN_VERSION, "0.15.0")
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("Casa v0.376.0 or newer", readme)
+        self.assertIn("Casa v0.390.0 or newer", readme)
         self.assertIn("specialist:finance", readme)
-        self.assertIn('job: "quarterly-accounting:work"', readme)
+        # the weekly check: a schedule addressed to finance, no longer a job trigger
+        self.assertIn('`name: quarterly-check, type: cron, schedule: "0 9 * * 1", channel: '
+                      'telegram,`\n   `to: finance, prompt: "Run the weekly accounting check."`',
+                      readme)
 
     def test_no_tool_description_names_ellen_or_resident(self):
         import qa_server, tools  # noqa: F401

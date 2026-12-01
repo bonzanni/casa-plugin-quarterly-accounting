@@ -33,7 +33,6 @@ class Base(StoreCase):
         self.bf.account(category="company", label="Zakelijk")
         self.drv = JobDriver(self, bf=self.bf)
         self.k = 0
-        self.n_runs = 0
 
     def file(self, **meta):
         self.k += 1
@@ -55,15 +54,14 @@ class Base(StoreCase):
         unit's refusal is the model reading `refused:` and calling job_next. Returns
         {units, import (this run's last import, or None), refused (its refusals), pass (the
         run's pass row), gate (its bank-write verdict)}."""
-        self.n_runs += 1
-        job_id = "%08x-e2e0-4000-8000-%012x" % (self.n_runs, id(self) % 10**12)
+
         if fail_sync:
             self.drv.fail_next_sync(fail_sync)
         before = len(self.drv.imports)
         self.drv.refusals = []
-        units = self.drv.run_job(job_id, started_by="scheduled")
+        units = self.drv.run_job(started_by="scheduled")
         p = self.conn.execute("SELECT p.* FROM runs u JOIN passes p ON p.pass_id=u.pass_id"
-                              " WHERE u.job_id=?", (job_id,)).fetchone()
+                              " WHERE u.job_id=?", (self.drv.run,)).fetchone()
         return {"units": units, "import": (self.drv.imports[before:] or [None])[-1],
                 "refused": self.drv.refusals, "pass": p,
                 "gate": json.loads(p["gate_json"] or "{}")}

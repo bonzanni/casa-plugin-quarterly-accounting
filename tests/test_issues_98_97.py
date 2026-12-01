@@ -6,6 +6,7 @@ first (its skill), and what stays unclassified is its own bucket ("not classifie
 from tests._base import LoopCase, StoreCase
 import db
 import expectation as ex
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 JOB = (__import__("pathlib").Path(__file__).resolve().parents[1]
        / "skills/quarterly-job/SKILL.md").read_text()
@@ -145,7 +146,7 @@ class Skills(StoreCase):
     def test_the_desk_says_how_words_classify_a_payment(self):
         self.assertIn("Tag it as skill classify-transactions does (if not tagged already).",
                       flat(DESK))                                # #106, #111, #116
-        self.assertLessEqual(len(DESK), 10_000)
+        self.assertLessEqual(len(DESK), DESK_SKILL_MAX)
 
 
 class JudgementBasis(_Loop):

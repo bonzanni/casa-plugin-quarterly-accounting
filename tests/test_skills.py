@@ -5,12 +5,27 @@ import re
 from tests._base import ROOT
 
 import unittest
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (ROOT / "skills/quarterly-accounting/SKILL.md").read_text()
 JOB = (ROOT / "skills/quarterly-job/SKILL.md").read_text()
 
 
+# What Casa no longer offers a plugin's agents, and the brief lines it no longer writes
+GONE = ("start_job", "emit_completion", "report_job_progress", "job_busy", "Job id",
+        "Started by")
+
+
 class Skills(unittest.TestCase):
+    def test_nothing_served_names_a_tool_casa_no_longer_offers(self):
+        import qa_server, tools  # noqa: F401
+        served = [(str(p), p.read_text()) for p in sorted((ROOT / "skills").glob("**/SKILL.md"))]
+        served += [(name, t["description"]) for name, t in qa_server.TOOLS.items()]
+        self.assertGreater(len(served), 40)
+        for where, text in served:
+            for gone in GONE:
+                self.assertNotIn(gone, text, (where, gone))
+
     def test_no_skill_names_ellen_or_a_resident(self):
         for p in sorted((ROOT / "skills").glob("*/SKILL.md")):
             t = p.read_text().replace('extraction_author="resident"', "")
@@ -18,19 +33,19 @@ class Skills(unittest.TestCase):
             self.assertNotIn("resident", t.lower(), p)
 
     def test_the_desk_skill_fits_a_fresh_session(self):
-        self.assertLessEqual(len(DESK), 10_000)
+        self.assertLessEqual(len(DESK), DESK_SKILL_MAX)
 
     def test_the_desk_files_a_routed_file_itself(self):
         for s in ("list_inbound_files", "share_inbound_file", "ingest_document",
                   'extraction_author="desk"', 'source="manual-telegram"',
-                  'request_work(kind="handover"', "start_job"):
+                  'request_work(kind="handover"', "helper_task"):
             self.assertIn(s, DESK, s)
 
     def test_the_desk_flows(self):
         for s in ("show_view", "propose_reading", "post_results", "post_package",
                   "record_delivery", "ask_state", "get_package", "propose_account",
                   "mark_rendering_delivered", "<silent/>", "forward it from Telegram",
-                  "I couldn't start the check", 'show_view(view="open")',
+                  'show_view(view="open")',
                   "Where a quarter stands",            # 0.11.2: intents, not phrases
                   "#1305", "check_setup",
                   'quarter=<the quarter named, else the one talked about'):  # #116
@@ -59,14 +74,15 @@ class Skills(unittest.TestCase):
 
 class T16DelegatedStart(unittest.TestCase):
     """A delegation asking finance to start the accounting check (naming
-    quarterly-accounting:work) is the desk's check ask, never the job."""
+    quarterly-accounting:work) is the desk's check ask, never the helper's."""
 
-    def test_the_job_skill_turns_a_turn_without_a_job_id_back_to_the_desk(self):
+    def test_the_run_skill_turns_a_turn_without_a_helpers_task_back_to_the_desk(self):
         body = JOB.split("---", 2)[2]
         head = " ".join(body[:600].split())
-        self.assertIn("Only with a `Job id:` line in your brief.", head)
+        self.assertIn("Only when your task says to load this skill.", head)
         self.assertIn("load skill quarterly-accounting", head)
-        self.assertIn('`request_work(kind="check", trigger="operator")`, then `start_job`', head)
+        self.assertIn('`request_work(kind="check", trigger="operator")`, and the desk starts '
+                      "a helper", head)
 
     def test_the_desk_asks_name_the_delegated_start(self):
         asks = DESK[DESK.index("## Asks"):DESK.index("## A file the operator sent")]

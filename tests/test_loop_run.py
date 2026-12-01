@@ -14,7 +14,7 @@ class Run(StoreCase):
         self.drv = JobDriver(self, payments=3)
 
     def test_an_operator_run_unit_by_unit(self):
-        units = [u["unit"] for u in self.drv.run_job("aaaaaaaa-1", started_by="operator")]
+        units = [u["unit"] for u in self.drv.run_job(started_by="operator")]
         self.assertEqual(units[:3], ["probes", "snapshot", "filing"])
         self.assertIn("payment", units)
         self.assertLess(units.index("payment"), units.index("mirror"))
@@ -25,12 +25,12 @@ class Run(StoreCase):
                                                      " render_id=?", (end,)).fetchone()[0])
 
     def test_a_scheduled_run_lists_only_new_state_items_and_omits_never(self):
-        self.drv.run_job("aaaaaaaa-3", started_by="operator")       # the 3 shown once
-        units = [u["unit"] for u in self.drv.run_job("aaaaaaaa-4", started_by="scheduled")]
+        self.drv.run_job(started_by="operator")       # the 3 shown once
+        units = [u["unit"] for u in self.drv.run_job(started_by="scheduled")]
         self.assertNotIn("view", units)
         self.assertNotIn("post", units)                              # silent
         self.drv.add_payments(["2026-09-15"])
-        units = self.drv.run_job("aaaaaaaa-5", started_by="scheduled")
+        units = self.drv.run_job(started_by="scheduled")
         (view,) = [u for u in units if u["unit"] == "view"]
         text = self.conn.execute("SELECT text, scope_json FROM renders WHERE render_id=?",
                                  (view["render_id"],)).fetchone()
@@ -43,9 +43,9 @@ class Run(StoreCase):
         self.assertEqual(len(json.loads(r["membership_json"])), 1)
 
     def test_an_immediate_rerun_makes_no_mirror_write_and_no_decision_write(self):
-        self.drv.run_job("aaaaaaaa-6", started_by="operator")
+        self.drv.run_job(started_by="operator")
         seq = self.conn.execute("SELECT max(seq) FROM log").fetchone()[0]
-        units = self.drv.run_job("aaaaaaaa-7", started_by="operator")
+        units = self.drv.run_job(started_by="operator")
         mirror_calls = sum(len(u["calls"]) for u in units if u["unit"] == "mirror")
         self.assertEqual(mirror_calls, 0)
         self.assertEqual(self.conn.execute("SELECT max(seq) FROM log").fetchone()[0], seq)
@@ -53,7 +53,7 @@ class Run(StoreCase):
     def test_gmail_down_three_runs_says_so_once(self):
         self.drv.gmail.down = True
         for n in range(4):
-            self.drv.run_job(f"bbbbbbbb-{n}", started_by="scheduled")
+            self.drv.run_job(started_by="scheduled")
         said = self.conn.execute("SELECT count(*) FROM alerts WHERE kind='gmail' AND sent_at"
                                  " IS NOT NULL").fetchone()[0]
         self.assertEqual(said, 1)
@@ -71,16 +71,16 @@ class Carries(StoreCase):
         super().setUp()
         self.bind()
 
-    def end_text(self, job_id):
+    def end_text(self, run):
         rid = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
-                                (job_id,)).fetchone()[0]
+                                (run,)).fetchone()[0]
         return rid, (self.render_text(rid) if rid else None)
 
     def test_a_refused_bank_gate_skips_the_mirror_and_says_so_once(self):
         """Mirror calls are handed out only while the gate allows writes."""
         import passes
         drv = JobDriver(self, payments=2)
-        drv.claim("dddddddd-1")
+        drv.claim()
         units = []
         while not units or units[-1]["unit"] != "filing":         # probes, snapshot read
             units.append(drv.next())
@@ -90,10 +90,10 @@ class Carries(StoreCase):
                    "last ran", "expected_generation": None, "expected_ledger": None}
         self.patch(passes, "bank_write_gate", lambda conn: refused)
         drv.do(units[-1], drv.token)
-        units += drv._loop("dddddddd-1")
+        units += drv._loop()
         self.assertNotIn("mirror", [u["unit"] for u in units])
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_mirror").fetchone()[0], 0)
-        _, text = self.end_text("dddddddd-1")
+        _, text = self.end_text(drv.run)
         self.assertEqual(text.count("The bank ledger was not updated: the ledger was restored"
                                     " since this store last ran."), 1, text)
 
@@ -109,18 +109,18 @@ class Carries(StoreCase):
                 self.granted(lambda c, grant: work.leave_missing_in_tx(
                     c, [u["pid"]], grant=grant))
         drv._payment = cut
-        units = drv.run_job("dddddddd-2")
+        units = drv.run_job()
         # one payment per hand-out: the first, left missing by the operator
         # meanwhile, is settled; each other one is handed twice
         self.assertEqual(len(seen), 5)
         self.assertEqual(seen[1], seen[2])
         self.assertEqual(seen[3], seen[4])
-        rows = dict(self.conn.execute("SELECT pid, outcome FROM run_work WHERE job_id="
-                                      "'dddddddd-2'").fetchall())
+        rows = dict(self.conn.execute("SELECT pid, outcome FROM run_work WHERE job_id=?",
+                                      (drv.run,)).fetchall())
         self.assertEqual(sorted(rows.values(), key=lambda v: v or ""), [None, None, "settled"])
-        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id="
-                                           "'dddddddd-2'").fetchone()[0], 1)
-        _, text = self.end_text("dddddddd-2")
+        self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE job_id=?",
+                                           (drv.run,)).fetchone()[0], 1)
+        _, text = self.end_text(drv.run)
         self.assertIn("2 missing · search incomplete", text)
         self.assertEqual(units[-1]["text"], "Accounting check interrupted before it finished.")
 
@@ -148,7 +148,7 @@ class Carries(StoreCase):
         """take_handovers gets only NEWLY taken handover documents."""
         import asks, job
         drv = self._job_driver = JobDriver(self, payments=1)
-        units = self.drive("dddddddd-3", stop_before="mirror")
+        units = self.drive(stop_before="mirror")
         self.assertEqual([u["unit"] for u in units].count("payment"), 1)
         path = self.publish("handed.pdf", b"%PDF-1.4 handed\n", producer="telegram")
         doc = drv._tool("ingest_document", {
@@ -173,9 +173,9 @@ class Carries(StoreCase):
         with db.tx(self.conn):
             aid = alerts.raise_package(self.conn, "package-not-sent", "request:x:oversize",
                                        quarter="2026-Q3", reason="it is too large")
-        units = drv.run_job("dddddddd-4")
+        units = drv.run_job()
         self.assertEqual(len([u for u in units if u["unit"] in ("view", "post")]), 1)
-        rid, text = self.end_text("dddddddd-4")
+        rid, text = self.end_text(drv.run)
         self.assertIn("I couldn't send the Q3 2026 package (it is too large) — ask again",
                       " ".join(text.split()))
         scope = json.loads(self.conn.execute("SELECT scope_json FROM renders WHERE"
@@ -188,18 +188,18 @@ class Carries(StoreCase):
         """The failure line "is otherwise the run's one message"."""
         import alerts
         drv = JobDriver(self, payments=1)
-        drv.run_job("dddddddd-5")                                   # the item shown once
+        drv.run_job()                                   # the item shown once
         with db.tx(self.conn):
             alerts.raise_package(self.conn, "package-not-sent", "request:y:oversize",
                                  quarter="2026-Q3", reason="it is too large")
-        units = drv.run_job("dddddddd-6", started_by="scheduled")
+        units = drv.run_job(started_by="scheduled")
         posts = [u for u in units if u["unit"] in ("view", "post")]
         self.assertEqual(len(posts), 1)
         self.assertEqual(posts[0]["unit"], "post")
         (rid,) = posts[0]["render_ids"]
         self.assertEqual(self.conn.execute("SELECT kind FROM renders WHERE render_id=?",
                                            (rid,)).fetchone()[0], "alert")
-        self.assertEqual(self.end_text("dddddddd-6")[0], "")
+        self.assertEqual(self.end_text(drv.run)[0], "")
 
     def test_a_check_naming_q2_heads_the_run_and_its_package(self):
         """Watermark 2026-04-01, Q3 rows present, "check Q2"."""
@@ -210,8 +210,8 @@ class Carries(StoreCase):
         drv.add_payments(["2026-08-10"])
         with self.patch_clock(_dt("2026-10-06")):
             asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-            drv.run_job("dddddddd-7")
-            rid, text = self.end_text("dddddddd-7")
+            drv.run_job()
+            rid, text = self.end_text(drv.run)
             self.assertTrue(text.lstrip("*").startswith("Q2 checked · 1 payment"), text)
             r = self.conn.execute("SELECT * FROM renders WHERE render_id=?", (rid,)).fetchone()
             with db.tx(self.conn):            # #94: a job's end card offers no package
@@ -222,8 +222,8 @@ class Carries(StoreCase):
             self.granted(lambda c, grant: __import__("work").leave_missing_in_tx(
                 c, q2, grant=grant))
             asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-            units = drv.run_job("dddddddd-8")
-            rid, text = self.end_text("dddddddd-8")
+            units = drv.run_job()
+            rid, text = self.end_text(drv.run)
         self.assertEqual([u.get("render_id") or u["render_ids"][0] for u in units
                           if u["unit"] in ("view", "post")],
                          [rid])                    # one message: the notice is a line of it
@@ -237,11 +237,11 @@ class Carries(StoreCase):
     def test_no_bank_tools_stops_the_run_said_once(self):
         drv = JobDriver(self, payments=1)
         drv.no_bank_tools()
-        units = drv.run_job("dddddddd-9", started_by="scheduled")
+        units = drv.run_job(started_by="scheduled")
         self.assertEqual([u["unit"] for u in units], ["probes", "post", "complete"])
         self.assertEqual(units[-1]["text"], "Accounting check stopped: bank-feed's tools are"
                                             " not available to the finance specialist.")
-        units = drv.run_job("dddddddd-a", started_by="scheduled")
+        units = drv.run_job(started_by="scheduled")
         self.assertEqual([u["unit"] for u in units], ["probes", "complete"])   # said once
         self.assertEqual(self.conn.execute("SELECT count(*) FROM alerts WHERE kind="
                                            "'run-stopped' AND sent_at IS NOT NULL"
@@ -252,12 +252,12 @@ class Carries(StoreCase):
         drv = JobDriver(self, payments=1)
         self.row(9001, booking_date="2026-09-10", value_date="2026-09-10")
         pid = self.lineage_for(9001)
-        drv.run_job("dddddddd-b")
+        drv.run_job()
         self.assertEqual(lineage.projection(self.conn, pid)["ended"], "erased")
         with db.tx(self.conn):                                     # a stale snapshot refused
             self.conn.execute("INSERT INTO snapshots(pass_id, imported_at, rows, max_row_id)"
                               " VALUES ('x', ?, 0, 0)", (db.now(),))
-        drv.claim("dddddddd-c")
+        drv.claim()
         import loop
         with self.assertRaises(db.Refusal):
             loop.record_not_found(self.conn, drv.token, pid, 1)
@@ -270,7 +270,8 @@ class Surface(StoreCase):
         import qa_server, tools  # noqa: F401
         self.bind()
         fn = qa_server.TOOLS["job_next"]["fn"]
-        tok = fn({"job_id": "eeeeeeee-1", "started_by": "Started by: operator"})["pass_token"]
+        qa_server.TOOLS["request_work"]["fn"]({"kind": "check", "trigger": "operator"})
+        tok = fn({})["pass_token"]
         self.assertEqual(fn({"pass_token": tok})["pass_token"], tok)
         stray = {"calls_made": 79}                  # removed-name: asserted absent
         self.assertEqual(fn({"pass_token": tok, **stray})["pass_token"], tok)
@@ -287,7 +288,7 @@ class Surface(StoreCase):
         passes.record_probe(self.conn, t, "gmail", False, "down")
         passes.record_probe(self.conn, t, "gmail", False, "down")      # the same run
         self.assertEqual(runs(), 1)
-        t = self.run_claim()
+        t = self.run_claim(take_over=True)
         passes.record_probe(self.conn, t, "gmail", False, "down")
         self.assertEqual(runs(), 2)
         passes.record_probe(self.conn, t, "gmail", True)
@@ -325,12 +326,12 @@ class RunEndEdgeCases(StoreCase):
         """1a: the stop alert's streak ends when a pass imports."""
         drv = JobDriver(self, payments=1)
         drv.no_bank_tools()
-        drv.run_job("ffffffff-1", started_by="scheduled")             # said
-        drv.run_job("ffffffff-2", started_by="scheduled")             # same streak: silent
+        drv.run_job(started_by="scheduled")             # said
+        drv.run_job(started_by="scheduled")             # same streak: silent
         drv._no_tools = False
-        drv.run_job("ffffffff-3", started_by="scheduled")             # the bank is read
+        drv.run_job(started_by="scheduled")             # the bank is read
         drv.no_bank_tools()
-        units = drv.run_job("ffffffff-4", started_by="scheduled")     # a new streak
+        units = drv.run_job(started_by="scheduled")     # a new streak
         self.assertIn("Accounting check stopped: bank\\-feed's tools", self.msg(units))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM alerts WHERE kind="
                                            "'run-stopped' AND sent_at IS NOT NULL"
@@ -341,13 +342,13 @@ class RunEndEdgeCases(StoreCase):
         alert already sent or not): the operator's message heads with its stop line."""
         drv = JobDriver(self, payments=1)
         drv.no_bank_tools()
-        first = self.msg(drv.run_job("ffffffff-5"))
+        first = self.msg(drv.run_job())
         drv._no_tools = False
-        drv.run_job("ffffffff-6")
+        drv.run_job()
         drv.no_bank_tools()
-        again = self.msg(drv.run_job("ffffffff-7"))
-        drv.run_job("ffffffff-8", started_by="scheduled")             # same streak: silent
-        last = self.msg(drv.run_job("ffffffff-9"))                    # the alert was sent
+        again = self.msg(drv.run_job())
+        drv.run_job(started_by="scheduled")             # same streak: silent
+        last = self.msg(drv.run_job())                    # the alert was sent
         for text in (first, again, last):
             self.assertTrue(text.lstrip("*").startswith(
                 "Accounting check stopped: bank\\-feed's tools"),
@@ -366,7 +367,7 @@ class RunEndEdgeCases(StoreCase):
         searched, states = [], []
         for n, day in enumerate((0, 7, 14, 21, 28, 42)):
             with self.patch_clock(start + dt.timedelta(days=day)):
-                units = drv.run_job(f"ffffff{n:02x}-b", started_by="scheduled")
+                units = drv.run_job(started_by="scheduled")
             searched.append(sum(1 for u in units if u["unit"] == "payment"))
             states.append(self.conn.execute("SELECT search_state FROM projections"
                                             ).fetchone()[0])
@@ -391,20 +392,21 @@ class RunEndEdgeCases(StoreCase):
         self.assertGreater(shown, 0)
         self.assertEqual(shown + int(more), 200)
 
-    def test_a_completed_runs_claim_never_ends_another_jobs_pass(self):
-        """5: a late claim of a finished run leaves the live run alone."""
-        import job
+    def test_a_completed_runs_claim_never_ends_another_runs_pass(self):
+        """5: a late claim of a finished run leaves the live run alone: it is answered
+        `complete` from the store, and the live run's token still acts."""
+        import job, qa_server, tools  # noqa: F401
         drv = JobDriver(self, payments=1)
-        drv.run_job("ffffffff-c")                                  # finished
-        a = drv.claim("ffffffff-d")                                 # a live run
-        pass_d = self.conn.execute("SELECT pass_id FROM runs WHERE job_id='ffffffff-d'"
-                                   ).fetchone()[0]
-        b = job.claim(self.conn, "ffffffff-c")                      # the finished run again
-        self.assertEqual(job.next_unit(self.conn, b)["unit"], "complete")
+        done = drv.run_job()[-1]                        # finished
+        finished = drv.run
+        a = drv.claim()                                 # a live run
+        pass_d = self.conn.execute("SELECT pass_id FROM runs WHERE job_id=?",
+                                   (drv.run,)).fetchone()[0]
+        again = qa_server.TOOLS["job_next"]["fn"]({"run": finished})   # the finished run again
+        self.assertEqual(again, {"unit": "complete", "text": done["text"], "run": finished})
         self.assertIsNone(self.conn.execute("SELECT ended_at FROM passes WHERE pass_id=?",
                                             (pass_d,)).fetchone()[0])
-        a = job.claim(self.conn, "ffffffff-d")                      # it carries on
-        self.assertEqual(job.next_unit(self.conn, a)["unit"], "probes")
+        self.assertEqual(job.next_unit(self.conn, a)["unit"], "probes")    # it carries on
 
 
 class TaskElevenCarries(StoreCase):
@@ -418,6 +420,6 @@ class TaskElevenCarries(StoreCase):
         orphan.write_bytes(b"%PDF-1.4\n")
         old = time.time() - 7200
         os.utime(orphan, (old, old))
-        units = self.run_job_to_complete("abcdef01-0000-4000-8000-000000000011")
+        units = self.run_job_to_complete()
         self.assertEqual(units[-1]["unit"], "complete")
         self.assertFalse(orphan.exists())

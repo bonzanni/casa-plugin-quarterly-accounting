@@ -142,7 +142,7 @@ class SchemaTwelveStoresUpgrade(StoreCase):
         drv = JobDriver(self, payments=3)
         for i in range(3):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i], f"ZAP-{i + 1}")
-        drv.run_job("a2a2a2a2-12")
+        drv.run_job()
         self.assertEqual(dict(conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 3})

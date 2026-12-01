@@ -13,6 +13,7 @@ import cards
 import db
 import posting
 import views
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 
 def flat(text):
@@ -171,4 +172,4 @@ class WageTaxReply(_Uncl):
         # #116 supersedes the one question: the check is asked for, unasked
         self.assertNotIn("Run the check now?", SKILL)
         self.assertIn("Then the check ask for its quarter, unasked.", flat(SKILL))
-        self.assertLessEqual(len(SKILL), 10_000)
+        self.assertLessEqual(len(SKILL), DESK_SKILL_MAX)

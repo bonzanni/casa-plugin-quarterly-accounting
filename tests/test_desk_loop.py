@@ -7,6 +7,7 @@ import pathlib
 from tests._base import StoreCase, apply_now, untag
 import db                     # server/ is on sys.path once tests._base is imported
 from tests.fakebroker import FakeBroker
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (pathlib.Path(__file__).resolve().parents[1]
         / "skills/quarterly-accounting/SKILL.md")
@@ -74,7 +75,7 @@ class Desk(StoreCase):
             self.assertIn(phrase, text)
         self.assertNotIn("request_package", text)  # removed-name: asserted absent
         self.assertNotIn("note_render_id", text)  # removed-name: asserted absent
-        self.assertLessEqual(len(text), 10_000)
+        self.assertLessEqual(len(text), DESK_SKILL_MAX)
 
 
 class DeskMore(StoreCase):
@@ -174,13 +175,13 @@ class NamedQuarter(StoreCase):
         self.drv.add_payments(["2026-05-10"])
         self.drv.add_payments(["2026-08-10"])
 
-    def check(self, job_id, quarter=None):
+    def check(self, quarter=None):
         import qa_server, tools  # noqa: F401
         args = {"kind": "check", "trigger": "operator"}
         if quarter:
             args["quarter"] = quarter
         qa_server.TOOLS["request_work"]["fn"](args)
-        self.drv.run_job(job_id)
+        self.drv.run_job()
 
     def open_card(self, **kw):
         import qa_server, tools  # noqa: F401
@@ -191,7 +192,7 @@ class NamedQuarter(StoreCase):
     def test_whats_open_and_a_bare_send_the_package_follow_the_checked_quarter(self):
         import qa_server, tools  # noqa: F401
         with self.patch_clock(_dt("2026-10-06")):
-            self.check("eeeeeeee-1", quarter="Q2")
+            self.check(quarter="Q2")
             # #94: the desk judged the operator wants the package
             out, card = self.open_card(package=True)
             self.assertTrue(card["text"].lstrip("*").startswith("Q2 · "), card["text"])
@@ -211,7 +212,7 @@ class NamedQuarter(StoreCase):
                 "SELECT scope_json FROM renders WHERE render_id=?",
                 (st["render_id"],)).fetchone()[0])["quarter"], "2026-Q2")
             # a later check that names no quarter gives the latest in-scope quarter back
-            self.check("eeeeeeee-2")
+            self.check()
             _, card = self.open_card()
             self.assertTrue(card["text"].lstrip("*").startswith("Q3 · "), card["text"])
             with FakeBroker():
@@ -229,9 +230,9 @@ class DeskHandover(StoreCase):
         self.bind()
         drv = JobDriver(self, payments=2)            # Zapier 1000 on 5 Jul, 2000 on 5 Aug
         with self.patch_clock(_dt("2026-10-06")):
-            drv.run_job("ffffffff-1")                # both searched, both missing
+            drv.run_job()                # both searched, both missing
             listed = [r[0] for r in self.conn.execute("SELECT pid FROM run_work WHERE"
-                                                      " job_id='ffffffff-1' ORDER BY pid")]
+                                                      " job_id=? ORDER BY pid", (drv.run,))]
             self.assertEqual(len(listed), 2)
             # the operator left both missing: neither is open work for a later run
             self.granted(lambda c, grant: __import__("work").leave_missing_in_tx(
@@ -244,10 +245,10 @@ class DeskHandover(StoreCase):
             ask = qa_server.TOOLS["request_work"]["fn"]({"kind": "handover",
                                                          "trigger": "operator",
                                                          "doc_ids": [doc["doc_id"]]})
-            self.assertEqual(ask["start_job"]["job"], "quarterly-accounting:work")
-            drv.run_job("ffffffff-2")
+            self.assertEqual(ask["helper_task"], __import__("asks").HELPER_TASK)
+            drv.run_job()
         rows = [tuple(r) for r in self.conn.execute(
-            "SELECT pid, why, outcome FROM run_work WHERE job_id='ffffffff-2'")]
+            "SELECT pid, why, outcome FROM run_work WHERE job_id=?", (drv.run,))]
         # the continuation's work list is the one payment the document fits (the 2000 one)
         self.assertEqual(rows, [(listed[1], "handover", "match")])
         self.assertEqual(tuple(self.conn.execute(

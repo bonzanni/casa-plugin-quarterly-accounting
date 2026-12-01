@@ -2,17 +2,14 @@
 identity, and F gates every machine decision of a live job pass."""
 from tests._base import StoreCase
 
-A = "aaaaaaaa-1"
-
 
 class Acquisition(StoreCase):
     """The import is bound to its acquisition by identity."""
 
     def setUp(self):
         super().setUp()
-        import job
         self.bind()
-        self.tok = job.claim(self.conn, A)          # the run's pass starts with its claim
+        self.tok, self.run = self.claim_run()       # the run's pass starts with its claim
         self.pid = self.conn.execute("SELECT pass_id FROM pass_marker").fetchone()[0]
 
     def probes(self, acq, sync_ok=True):
@@ -78,7 +75,7 @@ class Acquisition(StoreCase):
         import db, job, ledger
         acq = self.acquire()
         self.probes(acq)
-        self.tok = job.claim(self.conn, A)              # the turn ended; a new turn
+        self.tok, _ = job.claim(self.conn, self.run)    # the turn ended; a new turn
         path = self.export([{"row_id": 1}])
         with self.assertRaises(db.Refusal):
             ledger.import_ledger_export(self.conn, path=path, token=self.tok,
@@ -131,7 +128,7 @@ class Acquisition(StoreCase):
         import job
         acq = self.acquire()
         self.probes(acq)
-        self.tok = job.claim(self.conn, A)
+        self.tok, _ = job.claim(self.conn, self.run)
         self.assertIn("earlier turn", self.refusal(acq))
 
     def test_an_import_without_acq_is_refused_in_a_job_pass(self):
@@ -159,7 +156,8 @@ class Acquisition(StoreCase):
                                           ledger_instance=self.LEDGER, acq=acq)["snapshot"]
         s = self.conn.execute("SELECT * FROM snapshots WHERE snapshot_id=?", (sid,)).fetchone()
         self.assertEqual((s["job_id"], s["pass_id"], s["acq"], s["export_ref"]),
-                         (A, self.pid, acq, pathlib.Path(os.path.realpath(path)).parent.name))
+                         (self.run, self.pid, acq,
+                          pathlib.Path(os.path.realpath(path)).parent.name))
 
 
 class ProbeArguments(StoreCase):
@@ -167,9 +165,8 @@ class ProbeArguments(StoreCase):
 
     def setUp(self):
         super().setUp()
-        import job
         self.bind()
-        self.tok = job.claim(self.conn, A)          # the run's pass starts with its claim
+        self.tok, _ = self.claim_run()              # the run's pass starts with its claim
 
     def probe(self, kind):
         import json

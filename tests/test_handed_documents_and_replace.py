@@ -40,7 +40,7 @@ class FoundAttachmentsOutliveTheirPayment(StoreCase):
                 return None
             return real(u, token)
         drv._payment = search_then_leave
-        units = drv.run_job("e1e1e1e1-a1")
+        units = drv.run_job()
         self.assertTrue(any(u["unit"] == "payment" and u.get("decided") for u in units))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents WHERE"
                                            " source_ref=?", (ref,)).fetchone()[0], 1)

@@ -167,10 +167,10 @@ class LateHandover(StoreCase):
         self.bind()
         self.drv = JobDriver(self, payments=1)
 
-    def until(self, jid, target, started="operator"):
-        """Claim `jid` and carry out units until `target` is handed out (not done)."""
+    def until(self, target, started="operator"):
+        """Claim a new run and carry out units until `target` is handed out (not done)."""
         import job
-        self.drv.claim(jid, started)
+        self.drv.claim(started_by=started)
         for _ in range(60):
             u = self.drv.next()
             self.drv.calls += 1
@@ -181,12 +181,12 @@ class LateHandover(StoreCase):
 
     def test_the_handover_waits_for_the_continuation(self):
         import cards, job
-        jid = "dadadada-1"
+
         self.drv.gmail.invoice("Zapier", 1000, "EUR", "2026-07-05", "ORIGINAL")
         # #93: "all accounted for" has nothing to tap — the end message is a plain post
-        first = self.until(jid, "post")                       # the end message is composed
+        first = self.until("post")                            # the end message is composed
         composed = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
-                                     (jid,)).fetchone()[0]
+                                     (self.drv.run,)).fetchone()[0]
         self.assertEqual(first["render_ids"], [composed])
         path = self.publish("competitor.pdf", b"%PDF-1.4 competitor", producer="telegram")
         doc = self.drv._tool("ingest_document", dict(
@@ -197,13 +197,13 @@ class LateHandover(StoreCase):
                                                   doc_ids=[doc["doc_id"]]))
         import asks
         said = asks.ask_state(self.conn, "work", ask["request_id"])   # The window
-        self.assertEqual((said["state"], said["live_run"], said["line"]),
-                         ("queued", False, asks.BUSY_NO_RESULT))
+        self.assertEqual((said["state"], said["running"]["closing"], said["line"]),
+                         ("queued", True, asks.CLOSING))
         u = self.drv.next()
         self.assertEqual(u["unit"], "post")                    # not the handover's vendor
         self.assertEqual(u["render_ids"], [composed])
         self.drv.do(u, self.drv.token)
-        units = [x["unit"] for x in self.drv._loop(jid)]
+        units = [x["unit"] for x in self.drv._loop()]
         self.assertEqual(units, ["complete"])
         self.assertEqual(self.conn.execute("SELECT state FROM work_requests WHERE"
                                            " request_id=?", (ask["request_id"],)).fetchone()[0],
@@ -215,8 +215,7 @@ class LateHandover(StoreCase):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM projections WHERE"
                                            " status='proposed'").fetchone()[0], 0)
         # the next run — the continuation — takes the handover and posts its question (the payment already has a document; only the operator replaces it)
-        cont = "dadadada-2"
-        v = self.until(cont, "payment")
+        v = self.until("payment")
         self.assertEqual(self.conn.execute("SELECT state FROM work_requests WHERE"
                                            " request_id=?", (ask["request_id"],)).fetchone()[0],
                          "taken")
@@ -230,9 +229,9 @@ class LateHandover(StoreCase):
             pid=pay["pid"], outcome="replace", doc_id=doc["doc_id"],
             expected_revision=pay["revision"])]))
         self.assertEqual(out["applied"], 1)
-        self.drv._loop(cont)
+        self.drv._loop()
         end = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
-                                (cont,)).fetchone()[0]
+                                (self.drv.run,)).fetchone()[0]
         r = self.conn.execute("SELECT * FROM renders WHERE render_id=?", (end,)).fetchone()
         self.assertIsNotNone(r["delivered_at"])
         self.assertIn("1 handed-over document to check — Review shows it.", r["text"])
@@ -265,25 +264,25 @@ class MirrorFailureAlert(StoreCase):
 
     def test_one_message_then_never_again(self):
         import version
-        self.drv.run_job("babababa-1")                         # the missing item delivered
+        self.drv.run_job()                         # the missing item delivered
         rid = self.drv.bf.rows()[0]["row_id"]
         self.drv.bf.call("untag_transaction", row_ids=[rid], tags=["acct::open"],
                          workflow=version.WORKFLOW,
                          expected_generation=self.drv.bf.generation())
-        u = self.until("babababa-2", "mirror", "scheduled")    # the repair
+        u = self.until("mirror", "scheduled")                  # the repair
         self.drv.bf.purge_before("2027-01-01")                 # the row erased after export
         c = u["calls"][0]
         reply = self.drv.bf.call(c["tool"], **c["args"])
         self.assertIn("no transaction #", reply)
         self.drv._tool("record_mirror", dict(pass_token=self.drv.token, done=[],
                                              failed=[dict(n=c["n"], error=reply)]))
-        units = self.drv._loop("babababa-2")
+        units = self.drv._loop()
         texts = self.texts(units)
         self.assertEqual(len(texts), 1)
         self.assertEqual(sum("did not go through" in ln for ln in texts[0].splitlines()), 1)
         self.assertIsNone(self.conn.execute("SELECT 1 FROM alerts WHERE kind='mirror-failed'"
                                             " AND sent_at IS NULL").fetchone())
-        again = self.drv.run_job("babababa-3", started_by="scheduled")
+        again = self.drv.run_job(started_by="scheduled")
         self.assertEqual(self.posts(again), [])
 
     def failing(self):
@@ -294,24 +293,24 @@ class MirrorFailureAlert(StoreCase):
         self.drv._mirror = refuse
 
     def test_the_same_failure_recurring_is_said_once(self):
-        self.drv.run_job("cacacaca-1")                         # the missing item delivered
+        self.drv.run_job()                         # the missing item delivered
         self.failing()
         self.drv.add_payments(["2026-08-20"])                  # a new missing item
-        units = self.drv.run_job("cacacaca-2", started_by="scheduled")
+        units = self.drv.run_job(started_by="scheduled")
         texts = self.texts(units)
         self.assertEqual(len(texts), 1)                        # the new item, with the line
         self.assertEqual(sum("did not go through" in ln for ln in texts[0].splitlines()), 1)
         keys = [r[0] for r in self.conn.execute("SELECT occurrence_key FROM alerts WHERE"
                                                 " kind='mirror-failed'")]
         self.assertTrue(keys)
-        self.assertEqual(self.posts(self.drv.run_job("cacacaca-3", started_by="scheduled")),
+        self.assertEqual(self.posts(self.drv.run_job(started_by="scheduled")),
                          [])                                   # same writes refused again
         self.assertEqual(sorted(r[0] for r in self.conn.execute(
             "SELECT occurrence_key FROM alerts WHERE kind='mirror-failed'")), sorted(keys))
 
     def test_an_operator_run_carries_the_line_in_its_end_message(self):
         self.failing()
-        units = self.drv.run_job("edededed-1")
+        units = self.drv.run_job()
         (text,) = self.texts(units)
         self.assertIn("1 missing", text)
         self.assertEqual(sum("did not go through" in ln for ln in text.splitlines()), 1)

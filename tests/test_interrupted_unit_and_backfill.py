@@ -29,14 +29,14 @@ class EveryUnitHasABudget(StoreCase):
         for i in range(60):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"INV-{i + 1}")
         drv.interrupt_at = INTERRUPT_AT
-        units = drv.run_job("d3d3d3d3-a1")
+        units = drv.run_job()
         self.assertEqual(drv.interruptions, len(drv.segment_calls) - 1)   # no budget
         self.assertLessEqual(max(drv.segment_calls), INTERRUPT_AT, drv.segment_calls)
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 60})
         self.assertEqual(self.conn.execute("SELECT count(*) FROM documents").fetchone()[0], 60)
-        run = self.conn.execute("SELECT * FROM runs WHERE job_id='d3d3d3d3-a1'").fetchone()
+        run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (drv.run,)).fetchone()
         self.assertIsNotNone(run["completed_at"])
         self.assertFalse(run["partial"])
         # a payment handed again with the attachments its search found still to file
@@ -47,7 +47,7 @@ class EveryUnitHasABudget(StoreCase):
         summary, for a progress line the job may post."""
         import loop
         drv = JobDriver(self, payments=1)
-        units = drv.run_job("d3d3d3d3-a2")
+        units = drv.run_job()
         self.assertEqual([u["unit"] for u in units[:3]], ["probes", "snapshot", "filing"])
         for u in units:
             self.assertNotIn("report", u)
@@ -80,7 +80,7 @@ class EveryUnitHasABudget(StoreCase):
                 return None
             return real(u, token)
         drv._payment = partial
-        units = drv.run_job("d3d3d3d3-a3")
+        units = drv.run_job()
         decided = [u for u in units if u["unit"] == "payment" and not u["files"]]
         self.assertEqual(len(decided), 3)
         self.assertGreater(len(decided), queues.ATTEMPTS_MAX)
@@ -93,21 +93,21 @@ class EveryUnitHasABudget(StoreCase):
     def test_a_payment_unit_that_persists_nothing_still_ends_search_incomplete(self):
         drv = JobDriver(self, payments=1)
         drv._payment = lambda u, token: None            # never persists anything
-        units = drv.run_job("d3d3d3d3-a4")
+        units = drv.run_job()
         self.assertEqual(sum(u["unit"] == "payment" for u in units), 2)
-        run = self.conn.execute("SELECT * FROM runs WHERE job_id='d3d3d3d3-a4'").fetchone()
+        run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (drv.run,)).fetchone()
         self.assertIsNotNone(run["completed_at"])
         self.assertTrue(run["partial"])
-        self.assertIn("missing · search incomplete", drv.posted_end("d3d3d3d3-a4")["text"])
+        self.assertIn("missing · search incomplete", drv.posted_end()["text"])
 
     def test_a_filing_that_persists_nothing_ends_after_attempts_max(self):
         import queues
         drv = JobDriver(self, payments=1)
         drv._filing = lambda u, token: None            # never records the own-mail search
-        units = drv.run_job("d3d3d3d3-a5")
+        units = drv.run_job()
         self.assertEqual(sum(u["unit"] == "filing" for u in units), queues.ATTEMPTS_MAX)
         self.assertEqual(units[-1]["unit"], "complete")
-        self.assertIn("Your own mail was not read", drv.posted_end("d3d3d3d3-a5")["text"])
+        self.assertIn("Your own mail was not read", drv.posted_end()["text"])
 
 
 class MigratedDeliveredStates(StoreCase):
@@ -117,7 +117,7 @@ class MigratedDeliveredStates(StoreCase):
         super().setUp()
         self.bind()
         self.drv = JobDriver(self, payments=2)
-        self.drv.run_job("d3d3d3d3-b0")                 # two missing payments, imported
+        self.drv.run_job()                 # two missing payments, imported
 
     def v11(self, change=None):
         """This store's data as a schema-11 store (tests/schema_history.DDL_V11) holding a
@@ -163,17 +163,17 @@ class MigratedDeliveredStates(StoreCase):
         self.drv.conn = self.conn
         return pids
 
-    def scheduled(self, jid):
+    def scheduled(self):
         before = self.conn.execute("SELECT count(*) FROM renders WHERE delivered_at IS NOT"
                                    " NULL").fetchone()[0]
-        self.drv.run_job(jid, started_by="scheduled")
+        self.drv.run_job(started_by="scheduled")
         rows = self.conn.execute("SELECT * FROM renders WHERE delivered_at IS NOT NULL"
                                  ).fetchall()
         return rows[before:]
 
     def test_the_upgrade_backfills_and_an_unchanged_scheduled_run_posts_nothing(self):
         pids = self.v11()
-        self.assertEqual(self.scheduled("d3d3d3d3-b1"), [])     # nothing announced again
+        self.assertEqual(self.scheduled(), [])     # nothing announced again
         self.assertEqual(sorted(tuple(r) for r in self.conn.execute(
             "SELECT pid, item_state FROM render_states WHERE render_id='legacy-1'")),
             [(p, "missing") for p in pids])
@@ -183,7 +183,7 @@ class MigratedDeliveredStates(StoreCase):
         backfilled: the payment that changed after the delivery is the one announced."""
         second = self.conn.execute("SELECT pid FROM projections ORDER BY pid").fetchall()[1][0]
         pids = self.v11(change=second)
-        posted = self.scheduled("d3d3d3d3-b3")
+        posted = self.scheduled()
         self.assertEqual(len(posted), 1)
         self.assertIn("new: 1 missing", posted[0]["text"])
         self.assertEqual([r[0] for r in self.conn.execute(

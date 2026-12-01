@@ -8,7 +8,6 @@ import datetime
 from tests._base import StoreCase, apply_now
 from tests.sim_job import JobDriver
 
-A, B = "aaaaaaaa-1", "bbbbbbbb-2"
 OTHER = "b" * 32
 
 
@@ -24,7 +23,7 @@ class LargeCheck(StoreCase):
             drv.add_payments(["2026-08-05"], counterparty=f"Vendor {i:02d}")
         asks.request_work(self.conn, "check", "cron")
         drv.interrupt_at = 80
-        units = drv.run_job(A, started_by="scheduled")
+        units = drv.run_job(started_by="scheduled")
         self.assertGreaterEqual(len(drv.segment_calls), 3, drv.segment_calls)   # several
         self.assertEqual(units[-1]["unit"], "complete")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_work WHERE outcome IS"
@@ -54,7 +53,7 @@ class Tools(StoreCase):
                      for i in range(1, n + 1)]
         self.bank = {i: {"tags": ["software"], "notes": [], "rev": 0} for i in range(1, n + 1)}
         self.call("request_work", kind="check", trigger="operator")
-        return self.call("job_next", job_id=A)
+        return self.call("job_next")
 
     def do(self, u):
         t, k = u["pass_token"], u["unit"]
@@ -86,7 +85,7 @@ class Tools(StoreCase):
             raise AssertionError(u)
         return self.call("job_next", pass_token=t)
 
-    def until(self, u, unit, job_id=A):
+    def until(self, u, unit):
         for _ in range(400):
             if u["unit"] == unit:
                 return u
@@ -163,10 +162,10 @@ class InstanceSwitch(Tools):
         self.until(self.start(2), "complete")             # run A: the store is on LEDGER
         snaps = self.conn.execute("SELECT count(*) FROM snapshots").fetchone()[0]
         self.call("request_work", kind="check", trigger="operator")
-        self.until(self.call("job_next", job_id=B), "snapshot", job_id=B)   # read, not imported
+        b = self.until(self.call("job_next"), "snapshot")["run"]     # read, not imported
         self.granted(binding.acknowledge_ledger_reset_in_tx)
         self.instance = OTHER                             # the next read sees another ledger
-        u = self.call("job_next", job_id=B)
+        u = self.call("job_next", run=b)
         self.assertEqual(u["unit"], "probes")             # a new claim reads again
         u = self.do(u)
         self.assertEqual(u["unit"], "snapshot")

@@ -28,13 +28,13 @@ class Queues(StoreCase):
 
     def test_a_ref_goes_only_into_the_handed_unit(self):
         drv = JobDriver(self, payments=1)
-        u = drv.to_unit("aaaa0001-1", "payment")
+        u = drv.to_unit("payment")
         pid = u["pid"]
         out = drv._tool("record_search", {"pass_token": drv.token, "pids": [pid],
                                           "search": "plain", "queries": ["Zapier invoice"],
                                           "refs": ["m1:a1"]})
         self.assertEqual((out["files"], out["files_total"]), (["m1:a1"], 1))
-        self.assertEqual(items(self.conn, "aaaa0001-1", kind="ref"),
+        self.assertEqual(items(self.conn, drv.run, kind="ref"),
                          [(f"payment:{pid}", "ref", "m1:a1", "queued")])
         with self.assertRaises(db.Refusal):           # refs never go with a vendor's probe
             drv._tool("record_probe", {"pass_token": drv.token, "kind": "gmail", "ok": True,
@@ -45,7 +45,7 @@ class Queues(StoreCase):
 
     def test_decide_waits_for_the_vendors_found_attachments(self):
         drv = JobDriver(self, payments=1)
-        u = drv.to_unit("aaaa0002-1", "payment")
+        u = drv.to_unit("payment")
         p = u
         drv._tool("record_search", {"pass_token": drv.token, "pids": [p["pid"]],
                                     "search": "plain", "queries": ["q"], "refs": ["m1:a1"]})
@@ -76,9 +76,9 @@ class Queues(StoreCase):
                 return None
             return real(u, token)
         drv._payment = cut_after_search
-        drv.run_job("aaaa0003-1")
-        run = self.conn.execute("SELECT partial FROM runs WHERE job_id='aaaa0003-1'"
-                                ).fetchone()
+        drv.run_job()
+        run = self.conn.execute("SELECT partial FROM runs WHERE job_id=?",
+                                (drv.run,)).fetchone()
         self.assertEqual(run["partial"], 0)
         self.assertEqual(self.conn.execute("SELECT outcome FROM run_work").fetchone()[0],
                          "missing")
@@ -95,25 +95,25 @@ class Queues(StoreCase):
                                                              drv.gmail.own_mail]}})
             return None                                 # never reaches the attachment
         drv._filing = probe_only
-        drv.run_job("aaaa0004-1")
-        self.assertEqual(items(self.conn, "aaaa0004-1", kind="ref"),
+        drv.run_job()
+        self.assertEqual(items(self.conn, drv.run, kind="ref"),
                          [("filing", "ref", "own-msg-001:att-1", "given_up")])
         self.assertEqual(self.conn.execute("SELECT outcome FROM run_work").fetchone()[0],
                          "missing")
-        text = drv.posted_end("aaaa0004-1")["text"]
+        text = drv.posted_end()["text"]
         self.assertIn("1 missing · search incomplete", text)
         self.assertIn("1 attachment found but not filed", text)
         self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE"
-                                           " job_id='aaaa0004-1'").fetchone()[0], 1)
+                                           " job_id=?", (drv.run,)).fetchone()[0], 1)
 
     def test_a_given_up_own_mail_search_makes_every_missing_search_incomplete(self):
         """Rule 5: the own-mail search never recorded (two cut hand-outs)."""
         drv = JobDriver(self, payments=1)
         drv._filing = lambda u, token: None
-        drv.run_job("aaaa0005-1")
-        self.assertEqual(items(self.conn, "aaaa0005-1", kind="search"),
+        drv.run_job()
+        self.assertEqual(items(self.conn, drv.run, kind="search"),
                          [("filing", "search", "own-mail", "given_up")])
-        text = drv.posted_end("aaaa0005-1")["text"]
+        text = drv.posted_end()["text"]
         self.assertIn("1 missing · search incomplete", text)
         self.assertIn("Your own mail was not read", text)
 
@@ -130,11 +130,11 @@ class Queues(StoreCase):
                                            "data": {"refs": [ra]}})
             return None
         drv._filing = filing
-        drv.run_job("aaaa0006-1")
-        self.assertIn(("filing", "ref", ra, "given_up"), items(self.conn, "aaaa0006-1"))
+        drv.run_job()
+        self.assertIn(("filing", "ref", ra, "given_up"), items(self.conn, drv.run))
         zapier = self.conn.execute("SELECT pid FROM run_work WHERE vendor='Zapier'").fetchone()[0]
-        self.assertIn((f"payment:{zapier}", "ref", ra, "done"), items(self.conn, "aaaa0006-1"))
-        self.assertIn("missing · search incomplete", drv.posted_end("aaaa0006-1")["text"])
+        self.assertIn((f"payment:{zapier}", "ref", ra, "done"), items(self.conn, drv.run))
+        self.assertIn("missing · search incomplete", drv.posted_end()["text"])
 
     def test_a_handover_taken_during_the_mirror_is_worked_before_the_post(self):
         """The taken handover reopens a decided payment of an earlier vendor
@@ -142,7 +142,7 @@ class Queues(StoreCase):
         the vendors before the post."""
         import asks, job
         drv = JobDriver(self, payments=1)
-        drv.to_unit("aaaa0007-1", "mirror")
+        drv.to_unit("mirror")
         self.assertEqual(self.conn.execute("SELECT outcome FROM run_work").fetchone()[0],
                          "missing")
         doc = drv.file_document(vendor="Zapier", amount_minor=1000, document_date="2026-07-05")
@@ -163,7 +163,7 @@ class Queues(StoreCase):
     def test_a_mirror_call_never_reported_is_given_up_failed(self):
         drv = JobDriver(self, payments=1)
         drv._mirror = lambda u, token: None              # runs nothing, reports nothing
-        units = drv.run_job("aaaa0008-1")
+        units = drv.run_job()
         import queues
         self.assertEqual(sum(u["unit"] == "mirror" for u in units), queues.ATTEMPTS_MAX)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_mirror WHERE"
@@ -184,8 +184,8 @@ class Queues(StoreCase):
                 return "Transaction #9001: …"
             return orig(tool, **args)
         drv._bank = bank
-        drv.run_job("aaaa0009-1")
-        self.assertEqual(items(self.conn, "aaaa0009-1", kind="erase"),
+        drv.run_job()
+        self.assertEqual(items(self.conn, drv.run, kind="erase"),
                          [("erasures", "erase", str(pid), "done")])
         self.assertEqual(self.conn.execute("SELECT reason FROM run_items WHERE kind='erase'"
                                            ).fetchone()[0], "still in bank-feed")
@@ -216,11 +216,11 @@ class RewalkMissing(StoreCase):
                 return None
             return real(u, token)
         drv._payment = skip_first
-        units = drv.run_job("aaaa000a-1")
+        units = drv.run_job()
         handed = [u["pid"] for u in units if u["unit"] == "payment"]
         self.assertEqual(handed.count(first[0]), 2)           # walked again
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 2})
         self.assertEqual(self.conn.execute("SELECT partial FROM runs WHERE"
-                                           " job_id='aaaa000a-1'").fetchone()[0], 0)
+                                           " job_id=?", (drv.run,)).fetchone()[0], 0)

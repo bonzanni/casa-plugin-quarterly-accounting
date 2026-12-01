@@ -185,7 +185,7 @@ class TestAlertsProperty(Base):
                                       "change": rng.choice(("corrected", "vanished"))})))
         sent, renders, clipped = {}, 0, 0
         for rounds in range(40):
-            t = self.pass_()
+            t = self.pass_(take_over=True)
             if rounds < 3:
                 passes.record_probe(self.conn, t, rng.choice(("gmail", "bank_sync")), False,
                                     _word(rng, rng.choice((10, 400, 6000))))

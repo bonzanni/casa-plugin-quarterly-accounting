@@ -30,7 +30,7 @@ class OwnMailFilingIsSliced(StoreCase):
         for i in range(81):
             g.own(70000 + i, day="2026-07-20")
         self.drv.interrupt_at = INTERRUPT_AT
-        units = self.drv.run_job("d2d2d2d2-a1")
+        units = self.drv.run_job()
         # no call budget: an interruption ends every segment but the last, each at most 80 calls
         self.assertEqual(self.drv.interruptions, len(self.drv.segment_calls) - 1)
         self.assertLessEqual(max(self.drv.segment_calls), INTERRUPT_AT, self.drv.segment_calls)
@@ -44,7 +44,8 @@ class OwnMailFilingIsSliced(StoreCase):
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 2})
-        run = self.conn.execute("SELECT * FROM runs WHERE job_id='d2d2d2d2-a1'").fetchone()
+        run = self.conn.execute("SELECT * FROM runs WHERE job_id=?",
+                                (self.drv.run,)).fetchone()
         self.assertIsNotNone(run["completed_at"])
         self.assertFalse(run["partial"])
         self.assertTrue(loop.complete(self.conn, "2026-Q3"))
@@ -55,13 +56,13 @@ class OwnMailFilingIsSliced(StoreCase):
         import job
 
         def queued():
-            return self.conn.execute("SELECT count(*) FROM run_items WHERE job_id="
-                                     "'d2d2d2d2-a2' AND unit='filing' AND state='queued'"
-                                     ).fetchone()[0]
+            return self.conn.execute("SELECT count(*) FROM run_items WHERE job_id=?"
+                                     " AND unit='filing' AND state='queued'",
+                                     (self.drv.run,)).fetchone()[0]
         g = self.drv.gmail
         for i in range(30):
             g.own(70000 + i)
-        self.drv.claim("d2d2d2d2-a2")
+        self.drv.claim()
         seen = []
         for _ in range(20):
             u = self.drv.next()
@@ -71,7 +72,8 @@ class OwnMailFilingIsSliced(StoreCase):
                                               ).fetchone()[0])
                 self.assertGreater(queued(), 0)             # not drained yet
                 self.assertIsNone(self.conn.execute(
-                    "SELECT listed_at FROM runs WHERE job_id='d2d2d2d2-a2'").fetchone()[0])
+                    "SELECT listed_at FROM runs WHERE job_id=?",
+                    (self.drv.run,)).fetchone()[0])
             if u["unit"] == "payment":
                 break
             self.drv.do(u, self.drv.token)
@@ -87,7 +89,7 @@ class OwnMailFilingIsSliced(StoreCase):
         g = self.drv.gmail
         for i in range(83):
             g.own(70000 + i)
-        self.drv.run_job("d2d2d2d2-a3")
+        self.drv.run_job()
         refs = [r[0] for r in self.conn.execute("SELECT ref FROM operator_refs")]
         self.assertEqual(sorted(refs), sorted(m["ref"] for m in g.own_mail))
 
@@ -95,7 +97,7 @@ class OwnMailFilingIsSliced(StoreCase):
         """Attachments that are all copies of held files still persist work — their refs;
         a ref filed again records nothing new."""
         import job
-        self.drv.claim("d2d2d2d2-a4")
+        self.drv.claim()
         for _ in range(10):
             u = self.drv.next()
             if u["unit"] == "filing":
@@ -121,9 +123,9 @@ class HandoverJoiningACheck(StoreCase):
         self.bind()
         self.drv = JobDriver(self, payments=2)          # Zapier EUR 10.00 and 20.00
 
-    def hand_over_during(self, jid, at="payment", started="operator"):
+    def hand_over_during(self, at="payment", started="operator"):
         import job
-        self.drv.claim(jid, started)
+        self.drv.claim(started_by=started)
         for _ in range(40):
             u = self.drv.next()
             self.drv.calls += 1
@@ -142,11 +144,11 @@ class HandoverJoiningACheck(StoreCase):
         self.drv._tool("request_work", dict(kind="handover", trigger="operator",
                                             doc_ids=[doc["doc_id"]]))
         self.drv.do(u, self.drv.token)
-        self.drv._loop(jid)
-        return self.drv.posted_end(jid)
+        self.drv._loop()
+        return self.drv.posted_end()
 
     def test_keeps_the_counts_review_and_receipt(self):
-        end = self.hand_over_during("d2d2d2d2-b1")
+        end = self.hand_over_during()
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 1, "open": 1})        # Sure → matched
@@ -159,8 +161,8 @@ class HandoverJoiningACheck(StoreCase):
         self.assertEqual([b["label"] for b in end["buttons"]],
                          ["Review", "Invoice links", "Close"])        # #57
         # the Review order is the check's: the missing payment's vendor
-        rid = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id='d2d2d2d2-b1'"
-                                ).fetchone()[0]
+        rid = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
+                                (self.drv.run,)).fetchone()[0]
         import json
         scope = json.loads(self.conn.execute("SELECT scope_json FROM renders WHERE"
                                              " render_id=?", (rid,)).fetchone()[0])
@@ -174,7 +176,7 @@ class HandoverJoiningACheck(StoreCase):
         """The quarter completes in the check that took the handover: the ready notice,
         with the receipt line."""
         self.drv.gmail.invoice("Zapier", 2000, "EUR", "2026-08-05", "ZAP-2")
-        end = self.hand_over_during("d2d2d2d2-b2")
+        end = self.hand_over_during()
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 2})                 # Sure → matched
@@ -184,7 +186,7 @@ class HandoverJoiningACheck(StoreCase):
 
     def test_a_standalone_continuation_keeps_the_handover_only_message(self):
         """A run whose only request is the handover shows only what it changed."""
-        self.drv.run_job("d2d2d2d2-b3")                        # both missing, shown
+        self.drv.run_job()                        # both missing, shown
         path = self.publish("handover.pdf", b"%PDF-1.4 invoice Zapier EUR 10.00",
                             producer="telegram")
         doc = self.drv._tool("ingest_document", dict(
@@ -193,8 +195,8 @@ class HandoverJoiningACheck(StoreCase):
             document_date="2026-07-05", document_number="ZAP-HAND"))
         self.drv._tool("request_work", dict(kind="handover", trigger="operator",
                                             doc_ids=[doc["doc_id"]]))
-        self.drv.run_job("d2d2d2d2-b4")
-        end = self.drv.posted_end("d2d2d2d2-b4")
+        self.drv.run_job()
+        end = self.drv.posted_end()
         lines = end["text"].split("\n")         # #99: the title, then the document's line
         self.assertTrue(lines[0].startswith("**1 document you sent**"), lines[0])
         self.assertIn("Zapier · 5 Jul · EUR 10.00: matched automatically to the "
@@ -210,7 +212,7 @@ class OwnMailInvoiceIsACandidate(StoreCase):
         self.bind()
         drv = JobDriver(self, payments=1)                    # Zapier EUR 10.00, 5 Jul
         drv.gmail.own(1000, day="2026-07-05", number="ZAP-OWN", issuer="Zapier")
-        units = drv.run_job("d2d2d2d2-c1")
+        units = drv.run_job()
         doc = self.conn.execute("SELECT * FROM documents").fetchone()
         self.assertEqual((doc["amount_minor"], doc["currency"], doc["document_date"],
                           doc["issuer"], doc["document_number"], doc["vendor"]),

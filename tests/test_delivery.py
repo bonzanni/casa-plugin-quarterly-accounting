@@ -154,7 +154,7 @@ class TestTelegram(Base):
 class TestPassFence(Base):
     def test_a_stale_pass_is_refused_at_staging_and_nothing_is_staged(self):
         stale = self.token
-        self.pass_()
+        self.pass_(take_over=True)
         with self.assertRaises(db.Refusal):
             delivery.stage_for_delivery(self.conn, channel="telegram",
                                         package_id=self.pkg["package_id"], pass_token=stale)
@@ -166,7 +166,7 @@ class TestPassFence(Base):
                                           package_id=self.pkg["package_id"],
                                           pass_token=self.token)
         stale = self.token
-        live = self.pass_()
+        live = self.pass_(take_over=True)
         with self.assertRaises(db.Refusal):
             _record(self.conn, delivery_id=out["delivery_id"],
                                      outcome="delivered", pass_token=stale)
@@ -531,7 +531,7 @@ class TestKeptDeliveryGuards(StoreCase):
     def test_a_recovered_send_takes_only_the_evidence_of_its_delivery(self):
         import job
         did = self.staged_package(lapsed=True)
-        job.claim(self.conn, "abcdef01-0000-4000-8000-0000000000aa")   # recovers it
+        self.claim_run(take_over=True)                             # a run's claim recovers it
         r = self.conn.execute("SELECT status, withdrawn_at FROM deliveries WHERE"
                               " delivery_id=?", (did,)).fetchone()
         self.assertEqual(r["status"], "uncertain")

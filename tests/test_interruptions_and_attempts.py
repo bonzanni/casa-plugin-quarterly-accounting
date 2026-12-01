@@ -28,7 +28,7 @@ class InterruptedMidUnit(StoreCase):
             return out
         drv._file_vendor = interrupt_after_five
         drv.interrupt_at = 80
-        drv.run_job("e3e3e3e3-a1")
+        drv.run_job()
         self.assertEqual(dict(self.conn.execute(
             "SELECT status, count(*) FROM projections GROUP BY status").fetchall()),
             {"matched": 60})
@@ -55,7 +55,7 @@ class ConsecutiveAttempts(StoreCase):
                 return None                         # interrupted, nothing persisted
             return real(u, token)
         drv._payment = idle_search_idle
-        drv.run_job("e3e3e3e3-b1")
+        drv.run_job()
         self.assertEqual(self.conn.execute("SELECT status FROM projections").fetchone()[0],
                          "matched")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM run_items WHERE"

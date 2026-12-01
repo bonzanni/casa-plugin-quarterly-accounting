@@ -418,7 +418,7 @@ class TestSheet(Base):
         self.end_live_pass("interrupted", {"checked": 1, "total": 2})
         self.assertIn("Review interrupted.\n1 of 2 new payments checked.",
                       untag(self.render()["text"]))
-        self.pass_(trigger="cron")
+        self.pass_(trigger="cron", take_over=True)
         self.end_live_pass()
         self.assertNotIn("Review interrupted.", self.render()["text"])
 

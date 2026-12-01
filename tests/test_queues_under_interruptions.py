@@ -27,13 +27,13 @@ class FoundAttachmentsAreFiled(StoreCase):
         for i in range(60):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"ZAP-{i + 1}")
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d6d6d6d6-a1")     # the sim records each search first, as the skill says
+        drv.run_job()     # the sim records each search first, as the skill says
         self.assertEqual(drv.interruptions, len(drv.segment_calls) - 1)   # no budget
         self.assertEqual(self.conn.execute(
             "SELECT count(*) FROM documents WHERE source='gmail'").fetchone()[0], 60)
         self.assertEqual(statuses(self.conn), {"matched": 60})
         run = self.conn.execute("SELECT partial, completed_at FROM runs WHERE"
-                                " job_id='d6d6d6d6-a1'").fetchone()
+                                " job_id=?", (drv.run,)).fetchone()
         self.assertEqual(run["partial"], 0)
         self.assertIsNotNone(run["completed_at"])
 
@@ -49,7 +49,7 @@ class ErasuresAreAllConfirmed(StoreCase):
         for i in range(31):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i % 3], f"ZAP-{i + 1}")
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d6d6d6d6-b1")
+        drv.run_job()
         self.assertEqual(statuses(self.conn), {"matched": 31})
         # bank-feed loses 30 of the rows (erased), and the last of them comes back under a
         # new row id: a new payment whose invoice the erased one still holds
@@ -69,13 +69,13 @@ class ErasuresAreAllConfirmed(StoreCase):
         new = [r["row_id"] for r in bf.rows(state="active") if r["row_id"] not in
                {x["row_id"] for x in rows}]
         bf.call("tag_transaction", row_ids=new, tags=["software"])
-        drv.run_job("d6d6d6d6-b2")
+        drv.run_job()
         self.assertEqual(lineage.projection(self.conn, holder)["ended"], "erased")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM projections WHERE"
                                            " ended='erased'").fetchone()[0], 30)
         self.assertEqual(statuses(self.conn), {"matched": 2})
-        run = self.conn.execute("SELECT partial FROM runs WHERE job_id='d6d6d6d6-b2'"
-                                ).fetchone()
+        run = self.conn.execute("SELECT partial FROM runs WHERE job_id=?",
+                                (drv.run,)).fetchone()
         self.assertEqual(run["partial"], 0)
 
 
@@ -89,7 +89,7 @@ class ManyErasures(StoreCase):
 
     def test_d7_150_erasures_complete_across_interruptions(self):
         drv = JobDriver(self, payments=151)
-        drv.run_job("d7d7d7d7-b1")
+        drv.run_job()
         bf = drv.bf
         rows = bf.rows(state="active")
         gone = rows[1:]
@@ -99,9 +99,9 @@ class ManyErasures(StoreCase):
         bf.fetch([bf.row(rows[0]["booking_date"], amount=rows[0]["amount_minor"],
                          ref=rows[0]["provider_ref"], counterparty=rows[0]["counterparty"])])
         drv.interrupt_at = INTERRUPT_AT
-        drv.run_job("d7d7d7d7-b2")
+        drv.run_job()
         self.assertGreater(len(drv.segment_calls), 2)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM projections WHERE"
                                            " ended='erased'").fetchone()[0], 150)
         self.assertIsNotNone(self.conn.execute("SELECT completed_at FROM runs WHERE"
-                                               " job_id='d7d7d7d7-b2'").fetchone()[0])
+                                               " job_id=?", (drv.run,)).fetchone()[0])

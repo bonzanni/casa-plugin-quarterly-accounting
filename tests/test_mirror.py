@@ -8,6 +8,8 @@ import json
 from tests._base import StoreCase
 import db                     # server/ is on sys.path once tests._base is imported
 
+WRITES = ("tag_transaction", "untag_transaction", "add_note")     # bank-feed's ledger writes
+
 
 class Mirror(StoreCase):
     LEDGER = "0123456789abcdef0123456789abcdef"
@@ -127,7 +129,7 @@ class Mirror(StoreCase):
                           "next check."])                # Alerts, one per row and payload
         self.assertEqual(lineage_error(self.conn, pid), "refused: stale generation")
         self.assertTrue(mirror.plan(self.conn))              # still owed: the next run writes it
-        self.run_claim(instance=self.LEDGER)
+        self.run_claim(instance=self.LEDGER, take_over=True)
         mirror.start(self.conn, self.job_id)
         self.assertEqual(sorted(c["tool"] for c in
                                 mirror.hand_calls(self.conn, self.job_id, budget=50)),
@@ -394,8 +396,8 @@ class HandOut(Mirror):
 
 
 class RealBankFeed(StoreCase):
-    """The grouped calls run against the REAL bank-feed (tests/bankfeed.py), then an
-    immediate rerun's diff — against a fresh export — is empty."""
+    """The grouped calls run against the REAL bank-feed (tests/bankfeed.py); the run then
+    completes, and a fresh check asked for right after it writes nothing again."""
 
     def setUp(self):
         super().setUp()
@@ -407,8 +409,9 @@ class RealBankFeed(StoreCase):
         self.bind(account=bankfeed.Ledger.ACCOUNT)
 
     def run_and_import(self):
-        """A run, its bank read (the acquisition its import is bound to) and the import of
-        a fresh export, as the cursor hands them out."""
+        """A new run, asked for, its bank read (the acquisition its import is bound to) and
+        the import of a fresh export, as the cursor hands them out. The previous run must
+        have completed (finish)."""
         import ledger
         import loop
         import passes
@@ -419,6 +422,21 @@ class RealBankFeed(StoreCase):
         ledger.import_ledger_export(self.conn, path=self.bf.export(), token=token,
                                     ledger_instance=self.bf.last_export_instance, acq=acq)
         return token
+
+    def finish(self, token) -> list:
+        """The run of `token` carried on through the cursor until `complete`, as a helper
+        does it against this bank-feed (tests/sim_job.py). The bank-feed calls it made."""
+        from tests.sim_job import JobDriver
+        drv = JobDriver(self, bf=self.bf)
+        drv.token, drv.run = token, self.job_id
+        units = drv._loop()
+        self.assertEqual(units[-1]["unit"], "complete")
+        self.assertIsNotNone(self.conn.execute("SELECT completed_at FROM runs WHERE job_id=?",
+                                               (self.job_id,)).fetchone()[0])
+        return [tool for tool, _ in drv.bank_log]
+
+    def runs(self) -> int:
+        return self.conn.execute("SELECT count(*) FROM runs").fetchone()[0]
 
     def test_the_grouped_calls_land_and_a_rerun_owes_nothing(self):
         import lineage
@@ -455,12 +473,21 @@ class RealBankFeed(StoreCase):
         self.assertEqual(self.bf.notes(ids[0]),
                          ["Accounting: matched — invoice Adobe INV-88 · 2 Sep 2026 · "
                           "EUR 100.00 (quarterly check)"])
-        # an immediate rerun: a new run, a fresh export; nothing is owed, nothing is handed
-        self.run_and_import()
+        # the first run completes; a fresh check asked for right after it is a new run of
+        # its own, on a fresh export: nothing is owed, nothing is handed, no note is added
+        self.assertNotIn("add_note", self.finish(token))
+        first = self.job_id
+        token = self.run_and_import()
+        self.assertNotEqual(self.job_id, first)
+        self.assertEqual(self.runs(), 2)
         self.assertEqual(mirror.plan(self.conn), [])
         mirror.start(self.conn, self.job_id)
         self.assertEqual(mirror.hand_calls(self.conn, self.job_id, budget=50), [])
         self.assertEqual(mirror.owed(self.conn, self.job_id), 0)
+        self.assertEqual([t for t in self.finish(token) if t in WRITES], [])
+        self.assertEqual(self.bf.notes(ids[0]),
+                         ["Accounting: matched — invoice Adobe INV-88 · 2 Sep 2026 · "
+                          "EUR 100.00 (quarterly check)"])
         # The watermark moves past the matched row (still in the export): it
         # is untagged and gets no new note; the others are untouched
         with db.tx(self.conn):
@@ -475,5 +502,7 @@ class RealBankFeed(StoreCase):
         mirror.record(self.conn, token, done=[c["n"] for c in calls], failed=[])
         self.assertEqual(self.bf.tags(ids[0]), ["software"])
         self.assertEqual(len(self.bf.notes(ids[0])), 1)          # no new note
+        self.finish(token)
         self.run_and_import()
+        self.assertEqual(self.runs(), 4)
         self.assertEqual(mirror.plan(self.conn), [])

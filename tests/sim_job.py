@@ -1,5 +1,5 @@
 # tests/sim_job.py
-"""The job's worker side, done mechanically: claim, then
+"""The job's worker side, done mechanically: the desk's ask recorded, the claim, then
 job_next, carrying out each unit it hands out the way the job skill describes it —
 against a REAL bank-feed (tests/bankfeed.py) and a Gmail fake. The cursor decides
 everything; the driver never chooses a unit or a token of its own. Every tool call the
@@ -33,7 +33,8 @@ driver makes since its last claim is counted (`calls`; a claim starts at 1) agai
 No call budget: the driver works until `complete`.
 `interrupt_at` (an int): the session loses its pass_token after that many calls since the
 last claim — a summary of its context or a Casa restart, mid-unit or between units. The
-driver claims again with job_next(job_id); what the unit still owed comes again.
+driver claims again with job_next(run=<the id its first claim gave>); what the unit still
+owed comes again.
 
 Plugin tools are called through qa_server.TOOLS (#43: the call shape the model makes)."""
 from __future__ import annotations
@@ -238,6 +239,7 @@ class JobDriver:
         self._no_tools = False
         self.last = None
         self.token = None
+        self.run = None                 # the run's id, as the store gave it at the claim
         self.calls = 0
         self.units = []
         self.imports = []               # every import_ledger_export answer, in order
@@ -427,11 +429,12 @@ class JobDriver:
                              "document_number": number}
         return doc
 
-    def posted_end(self, job_id) -> dict:
-        """Run `job_id`'s one message as its view unit deposited it (show_view under the
-        driver's FakeBroker): its text and its buttons' stored calls."""
+    def posted_end(self, run=None) -> dict:
+        """Run `run`'s (default: the driver's latest) one message as its view unit deposited
+        it (show_view under the driver's FakeBroker): its text and its buttons' stored
+        calls."""
         rid = self.conn.execute("SELECT end_render_id FROM runs WHERE job_id=?",
-                                (job_id,)).fetchone()[0]
+                                (run or self.run,)).fetchone()[0]
         return self.posted[rid]
 
     @staticmethod
@@ -548,9 +551,29 @@ class JobDriver:
         self._no_tools = True
 
     # --- the loop --------------------------------------------------------------------
-    def claim(self, job_id, started_by="operator") -> int:
-        """The job's first call: job_next(job_id, started_by) claims. Returns the token."""
-        self.token = job.claim(self.conn, job_id, started_by=f"Started by: {started_by}")
+    def claim(self, *, started_by="operator", take_over=None) -> int:
+        """A helper's first call. The desk records every ask before a helper starts: when
+        the test recorded none that is still waiting, a check — the operator's
+        (`started_by` "operator") or a schedule's ("scheduled"). Then job_next() with no
+        run: the store makes the run's id, kept in `run`. `take_over`: the id of the
+        unfinished run this helper replaces (job_next(run=…, take_over=true)); what that
+        run's pass had taken carries over. Returns the token."""
+        import asks
+        assert started_by in ("operator", "scheduled"), started_by
+        waiting = "('queued', 'taken')" if take_over is not None else "('queued')"
+        if self.conn.execute("SELECT 1 FROM work_requests WHERE state IN "
+                             + waiting).fetchone() is None:
+            asks.request_work(self.conn, "check",
+                              "operator" if started_by == "operator" else "cron")
+        self.token, self.run = job.claim(self.conn, take_over, take_over is not None)
+        self.calls = 1
+        self._at_next = 1
+        return self.token
+
+    def claim_again(self) -> int:
+        """The same helper after it lost its pass_token: job_next(run=<its run>). Returns
+        the new token."""
+        self.token, _ = job.claim(self.conn, self.run)
         self.calls = 1
         self._at_next = 1
         return self.token
@@ -573,10 +596,10 @@ class JobDriver:
         self._at_next = self.calls
         return u
 
-    def to_unit(self, job_id, unit, started_by="operator"):
-        """Claim, then carry out every unit until `unit` is handed out (not done): its
-        hand-out, as the model holds it then."""
-        self.claim(job_id, started_by)
+    def to_unit(self, unit, *, started_by="operator", take_over=None):
+        """Claim (a new run), then carry out every unit until `unit` is handed out (not
+        done): its hand-out, as the model holds it then."""
+        self.claim(started_by=started_by, take_over=take_over)
         with self._broker():
             for _ in range(MAX_UNITS):
                 u = self.next()
@@ -590,27 +613,26 @@ class JobDriver:
                 self.do(u, self.token)
         raise AssertionError(f"{unit} was never handed out")
 
-    def run_job(self, job_id, started_by="operator") -> list:
-        """Claim, then job_next until `complete`, claiming again whenever the session loses
-        its token (`interrupt_at`). Returns every unit handed out."""
-        self.claim(job_id, started_by)
+    def run_job(self, *, started_by="operator", take_over=None) -> list:
+        """Claim (a new run), then job_next until `complete`, claiming again whenever the
+        session loses its token (`interrupt_at`). Returns every unit handed out."""
+        self.claim(started_by=started_by, take_over=take_over)
         self.segment_calls = []
-        return self._loop(job_id, started_by)
+        return self._loop()
 
     @property
     def calls_total(self) -> int:
         """The tool calls the last run_job made, every segment summed."""
         return sum(self.segment_calls)
 
-    def _loop(self, job_id, started_by="operator") -> list:
+    def _loop(self) -> list:
+        """The claimed run's units until `complete`."""
         units = []
 
         def reclaim():
             self.interruptions += 1
             self.segment_calls.append(self.calls)
-            self.token = job.claim(self.conn, job_id, started_by=f"Started by: {started_by}")
-            self.calls = 1
-            self._at_next = 1
+            self.claim_again()
         with self._broker():
             for _ in range(MAX_UNITS):
                 if self.interrupt_at is not None and self.calls + 1 > self.interrupt_at:
@@ -622,7 +644,7 @@ class JobDriver:
                 units.append(u)
                 self.units.append(u)
                 self.last = u
-                assert u.get("pass_token") == self.token, u
+                assert (u.get("pass_token"), u.get("run")) == (self.token, self.run), u
                 if u["unit"] == "complete":
                     self.calls += 1                # emit_completion
                     self.segment_calls.append(self.calls)

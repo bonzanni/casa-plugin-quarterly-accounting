@@ -3,6 +3,7 @@ card — and a check job starts only when the operator asks for the work. The mo
 from the operator's own words, also when a delegate relays them as "run the check"; the
 skill and request_work's description carry the ruling (no keyword gate)."""
 from tests._base import StoreCase, ROOT
+from tests._base import DESK_SKILL_MAX  # noqa: E402
 
 DESK = (ROOT / "skills/quarterly-accounting/SKILL.md").read_text()
 
@@ -18,7 +19,7 @@ class CheckIsStatus(StoreCase):
         self.assertIn('"check Q3"): nothing runs.', s)
         self.assertIn('A bare "check" is this, even relayed by a delegate as "run the '
                       'check": the operator\'s words decide.', s)
-        self.assertLessEqual(len(DESK), 10_000)
+        self.assertLessEqual(len(DESK), DESK_SKILL_MAX)
 
     def test_request_work_says_a_bare_check_is_not_its_job(self):
         import qa_server, tools  # noqa: F401

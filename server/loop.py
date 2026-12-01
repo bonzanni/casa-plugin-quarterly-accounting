@@ -192,8 +192,8 @@ def fit_late_docs(conn, job_id) -> int:
 def handover_only(conn, job_id) -> bool:
     """#67: every request the run's pass took is a handover — the run reads the handed
     documents and works only the payments they could fit: no bank read, no own-mail filing,
-    no Gmail search, no mirror. A first claim with nothing queued, a scheduled run, and a
-    store never imported record a check (job.claim), so they are never this."""
+    no Gmail search, no mirror. A scheduled run and a store never imported record a check
+    too (job.claim), so they are never this."""
     return _handover_only(conn, job_id)
 
 
@@ -756,10 +756,24 @@ def _owed_post(conn, rid, job_id) -> bool:
     return r is not None and r[0] is None and _offers(conn, rid, job_id) < OFFER_MAX
 
 
+ABOUT_MAX = 120     # what a posting unit says its message is about
+
+
+def about(conn, render_id) -> str:
+    """What the stored rendering `render_id` is about: its first line as the person reads it
+    (views.displayed of renders.text's first line), cut at ABOUT_MAX characters. The helper
+    reports it to the conversation that started it, which never sees the chat."""
+    import views
+    text = conn.execute("SELECT text FROM renders WHERE render_id=?",
+                        (render_id,)).fetchone()[0]
+    return views.clip(views.displayed(text.split("\n", 1)[0]), ABOUT_MAX)
+
+
 def _post_unit(conn, job_id, run):
     """The run's ONE post — (a) its one message, composed once
     (runs.end_render_id; '' when a scheduled run has nothing to say), else (b) the pending
-    alerts alone. Each offered at most OFFER_MAX times; there is no third post."""
+    alerts alone. Each offered at most OFFER_MAX times; there is no third post. Each unit
+    says what its message is `about`."""
     import alerts
     import views
     rid = run["end_render_id"]
@@ -773,11 +787,12 @@ def _post_unit(conn, job_id, run):
         import posting
         # #93: a message with nothing to act on is posted plain, never as a card
         if views.fits_proposal(r["text"]) and posting.has_actions(conn, r):
-            return {"unit": "view", "render_id": rid}
-        return {"unit": "post", "render_ids": [rid]}
+            return {"unit": "view", "render_id": rid, "about": about(conn, rid)}
+        return {"unit": "post", "render_ids": [rid], "about": about(conn, rid)}
     a = alerts.pending_in_tx(conn)
     if a is not None and _owed_post(conn, a["render_id"], job_id):
-        return {"unit": "post", "render_ids": [a["render_id"]]}
+        return {"unit": "post", "render_ids": [a["render_id"]],
+                "about": about(conn, a["render_id"])}
     return None
 
 
@@ -899,13 +914,12 @@ def _choose(conn, token, job_id, logs) -> dict:
 
 
 def _close(conn, token, job_id, out) -> dict:
-    """Every answer carries the pass_token and a one-line `progress.summary` the job posts
-    with report_job_progress as it works (Casa keeps a long job going only while it reports
-    progress): the unit's words, or at `complete` the run's closing summary."""
+    """Every answer carries the pass_token, its run's id and a one-line `progress.summary`:
+    the unit's words, or at `complete` the run's closing summary."""
     import job
     summary = (job.run_end(conn, job_id)[1] if out["unit"] == "complete"
                else WORDS[out["unit"]])
-    out.update(pass_token=token, progress={"summary": summary})
+    out.update(pass_token=token, run=job_id, progress={"summary": summary})
     return out
 
 
@@ -1119,8 +1133,8 @@ def _incomplete_streak(conn, job_id):
 
 def _handover_only(conn, job_id) -> bool:
     """A standalone continuation — every request the run's pass took is a
-    handover (a run's first claim with nothing queued records its implicit check, job.claim,
-    so a check, scheduled or the operator's, is always among a checking run's requests)."""
+    handover (every run is asked for, so a check, scheduled or the operator's, is always
+    among a checking run's requests)."""
     kinds = {r[0] for r in conn.execute("SELECT w.kind FROM work_requests w JOIN runs u ON"
                                         " u.pass_id=w.pass_id WHERE u.job_id=?", (job_id,))}
     return kinds == {"handover"}

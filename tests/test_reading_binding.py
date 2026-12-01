@@ -555,7 +555,8 @@ class LegacyReceipt(StoreCase):
 
     def test_recovered_after_the_migration_then_a_late_receipt(self):
         c = self._v10()
-        call("job_next", job_id="aaaaaaaa-1")
+        call("request_work", kind="check", trigger="cron")
+        call("job_next")                                 # a run's claim recovers it
         self.assertEqual(c.execute("SELECT status FROM deliveries").fetchone()[0], "uncertain")
         call("record_delivery", delivery_id=1, outcome="delivered", message_id="telegram-42")
         self.assertEqual(self.delivered(c), 1)
