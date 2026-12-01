@@ -521,8 +521,8 @@ class RealLedger(StoreCase):
                      "label": r["name"]}
                     for r in self.bf.conn.execute("SELECT account_id, category, name FROM"
                                                   " accounts")]
-        token = self.pass_(generation=st["generation"], registered=st["registered"],
-                           instance=st["instance"], accounts=accounts, take_over=True)
+        token = self.next_check(generation=st["generation"], registered=st["registered"],
+                                instance=st["instance"], accounts=accounts)
         self.assertTrue(binding.check_setup(self.conn)["can_run"])
         if do_import:
             imp = self.imp(token)

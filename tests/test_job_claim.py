@@ -467,17 +467,30 @@ class TakeOver(RunCase):
         self.acts(tc)
 
     def test_a_take_over_of_a_run_that_is_no_longer_current_touches_nothing(self):
-        import db, job
+        import db, delivery, job, posting
+        from tests.fakebroker import FakeBroker
         self.ask()
         ta, a = job.claim(self.conn)
         tb, b = job.claim(self.conn, a, take_over=True)
         b_pass = self.run_row(b)["pass_id"]
+        # a package B posted and has not recorded yet: a claim's recovery would settle it
+        # and remove its staged file
+        did = self.staged_package()
+        with FakeBroker():
+            posting.post_package(self.conn, did)
+        staged = self.conn.execute("SELECT staged_path FROM deliveries WHERE delivery_id=?",
+                                   (did,)).fetchone()[0]
+        self.assertEqual([d["delivery_id"] for d in delivery.posted_unrecorded(self.conn)],
+                         [did])
         self.ask()                                   # a late helper told to take A over
         before = self.counter()
         with self.assertRaises(db.Refusal) as cm:
             job.claim(self.conn, a, take_over=True)
         self.assertEqual(str(cm.exception), NOT_CURRENT)
         self.reopen()
+        self.assertEqual(self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
+                                           (did,)).fetchone()[0], "staged")
+        self.assertTrue(pathlib.Path(staged).exists())
         self.assertEqual((self.count("runs"), self.count("claims"), self.counter()),
                          (2, 2, before))
         self.acts(tb)                                # B's token still acts

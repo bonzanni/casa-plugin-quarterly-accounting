@@ -265,6 +265,8 @@ class TestDesk(TempEnv):
         pos = [filing.index(k) for k in order]
         self.assertEqual(pos, sorted(pos))
         for phrase in ('source="manual-telegram"', 'extraction_author="desk"',
+                       "An invoice sent together with its own receipt: file both, each as "
+                       "what it is (`invoice`, `receipt`).",
                        "is filed by you, without being asked",
                        "A delegation that names a shared path skips this."):
             self.assertIn(phrase, filing, phrase)
@@ -635,8 +637,9 @@ class TestJob(TempEnv):
     def test_the_units_post_and_view(self):
         """The two posting units (the job never builds or sends a
         package)."""
-        post = self.units("post", "### `view`")
-        self.assertIn("`post_results(render_ids=<the unit's render_ids>)`", post)
+        post = flat(self.units("post", "### `view`"))
+        self.assertIn("`post_results(render_ids=<the unit's render_ids>)`; on its receipt, "
+                      "`mark_rendering_delivered(render_ids)`.", post)
         self.assertIn("Withheld, or `results` null: mark nothing.", post)
         view = self.units("view", "## Never")
         self.assertIn("`show_view(render_id=<the unit's render_id>)`", view)

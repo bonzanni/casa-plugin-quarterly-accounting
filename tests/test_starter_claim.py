@@ -50,8 +50,23 @@ class Claim(StoreCase):
             "SELECT completed_at FROM runs WHERE job_id=?", (self.job_id,)).fetchone()[0])
 
     def test_a_stalled_staged_send_is_recovered_by_any_claim(self):
+        import pathlib
+        import qa_server, tools  # noqa: F401
+        from tests.test_tools import _fresh_conn
         did = self.staged_package(lapsed=True)        # staged, lease older than LEASE_S
-        self.claim_run()
+        _, run = self.claim_run()                     # a first claim
         d = self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
                               (did,)).fetchone()
         self.assertEqual(d[0], "uncertain")
+        # the same run claims again (its helper lost its token): it recovers one too
+        did = self.staged_package(lapsed=True)
+        staged = pathlib.Path(self.conn.execute(
+            "SELECT staged_path FROM deliveries WHERE delivery_id=?", (did,)).fetchone()[0])
+        self.assertTrue(staged.exists())
+        _fresh_conn(self)._CONN = self.conn
+        out = qa_server.TOOLS["job_next"]["fn"]({"run": run})
+        self.assertEqual(out["run"], run)
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM runs").fetchone()[0], 1)
+        self.assertEqual(self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
+                                           (did,)).fetchone()[0], "uncertain")
+        self.assertFalse(staged.exists())

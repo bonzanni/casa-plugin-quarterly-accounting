@@ -17,8 +17,8 @@ class Base(StoreCase):
         self.bind(account=bankfeed.Ledger.ACCOUNT)
 
     def imp(self):
-        t = self.pass_(generation=self.bf.generation(), registered=self.bf.registered(),
-                       instance=self.bf.instance(), take_over=True)
+        t = self.next_check(generation=self.bf.generation(), registered=self.bf.registered(),
+                            instance=self.bf.instance())
         path = self.bf.export()
         return ledger.import_ledger_export(self.conn, path=path, token=t,
                                            ledger_instance=self.bf.last_export_instance,
