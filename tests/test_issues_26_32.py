@@ -100,10 +100,10 @@ class TestAgeOutUnits(StoreCase):
         self.now += _dt.timedelta(seconds=work.AGE_OUT_REARM_S)
         self.intended += 1
         self.token = self.next_check()
-        self.check_runs()
         out = work.record_search(self.conn, pid=self.pid, token=self.token,
                                  found_candidate=True)["recorded"][0]
         self.assertEqual((out["search_state"], out["passes_without_candidate"]), ("active", 0))
+        self.check_runs()
 
     def test_accepted_missing_stays_out(self):
         self.set("accepted-missing", 0, {"last_counted_at": self.ago(work.AGE_OUT_REARM_S * 2)})

@@ -67,6 +67,7 @@ class TestSearchBookkeeping(Base):
         p = lineage.projection(self.conn, self.pid)
         self.assertEqual(p["search_state"], "active")
         self.assertEqual(p["search_json"], before)            # no search is claimed
+        self.check_runs()
 
     def test_one_count_per_pass_and_a_candidate_resets(self):
         work.record_search(self.conn, pid=self.pid, token=self.token, queries=["a"])
@@ -105,6 +106,7 @@ class TestSearchBookkeeping(Base):
         self.assertEqual((p["search_state"], p["passes_without_candidate"]), ("active", 0))
         self.assertNotIn("last_searched_at", json.loads(p["search_json"] or "{}"))
         self.assertEqual([i["pid"] for i in work.triage(self.conn)], [self.pid])
+        self.check_runs()
 
     def test_incomplete_with_queries_ages_out_like_a_completed_search(self):
         # The other half of the same finding the other
@@ -124,6 +126,7 @@ class TestSearchBookkeeping(Base):
         out = work.list_quarter_state(self.conn, quarter="2026-Q3")
         self.assertIn(self.pid, [i["pid"] for i in out["items"]])
         self.assertEqual([i["pid"] for i in work.triage(self.conn)], [])
+        self.check_runs()
 
     def test_refuses_without_a_pass_token_unless_a_quiet_revive(self):
         # Search bookkeeping is machine-authored and needs the

@@ -617,6 +617,7 @@ class TestTheImportObservesTheClassification(RealLedger):
         fp = self.conn.execute("SELECT fp FROM log WHERE match_id=? AND kind='pair'",
                                (out["match_id"],)).fetchone()[0]
         self.assertEqual(json.loads(fp)["kind"], "credit-note")
+        self.check_runs()
 
     def test_the_machine_write_still_refuses_a_lineage_not_observed_at_the_import(self):
         # defense in depth: the guard stays for a lineage the latest import did not
@@ -637,6 +638,7 @@ class TestTheImportObservesTheClassification(RealLedger):
                    row_digest=d["row_digest"], pass_token=token, author="auto",
                    document_date="2026-07-01")
         self.assertIn("was not in the latest bank import", out)
+        self.check_runs()
 
 
 class TestAnImportCannotLandInsideABuild(RealLedger):
@@ -778,6 +780,7 @@ class TestImportRevokesAnUnsentFirstSend(RealLedger):
         self.assertEqual([tuple(r) for r in rows], [("failed", 1), ("failed", 1)])
         self.assertEqual(self.conn.execute("SELECT count(*) FROM delivered_rows").fetchone()[0],
                          0)
+        self.check_runs()
 
     def test_a_resend_of_a_file_already_sent_is_not_revoked(self):
         import os
@@ -797,6 +800,7 @@ class TestImportRevokesAnUnsentFirstSend(RealLedger):
         self.posted(again["delivery_id"])
         self.assertEqual(_call("record_delivery", delivery_id=again["delivery_id"],
                                outcome="delivered")["status"], "delivered")
+        self.check_runs()
 
 
 class TestWithdrawalUnderTheCustodyLock(RealLedger):
@@ -1029,6 +1033,7 @@ class TestFreshnessProperty(RealLedger):
                     self.assertEqual(r["status"], "MATCHED" if r["document"] else "MISSING",
                                      (trial, ref))        # A kept pairing ships, whatever the kind
         self.assertEqual(matched, len(refs))                  # every payment took its invoice
+        self.check_runs()
 
 
 if __name__ == "__main__":
