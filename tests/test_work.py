@@ -15,6 +15,7 @@ class Base(StoreCase):
         super().setUp()
         self.bind()
         self.token = self.pass_()
+        self.intended = 1
         self.row(1)
         self.pid = self.lineage_for(1)
         self.classify(self.pid, {"software"})
@@ -47,7 +48,9 @@ class TestSearchBookkeeping(Base):
 
     def next_pass(self, clock, days=7):
         clock.advance(days)
+        self.intended += 1
         self.token = self.next_check()
+        self.check_runs()
 
     def test_effort_ages_out_after_fruitless_passes_and_revives(self):
         clock = self.weekly()
@@ -83,7 +86,9 @@ class TestSearchBookkeeping(Base):
         # must not age the item out or move its search streak.
         for _ in range(work.AGE_OUT_PASSES):
             work.record_search(self.conn, pid=self.pid, token=self.token, identity_unknown=True)
+            self.intended += 1
             self.token = self.next_check()
+            self.check_runs()
         p = lineage.projection(self.conn, self.pid)
         self.assertEqual((p["search_state"], p["passes_without_candidate"]), ("active", 0))
 
@@ -93,7 +98,9 @@ class TestSearchBookkeeping(Base):
         # last_searched_at nor spend age-out budget any more than an identity-only call does.
         for _ in range(work.AGE_OUT_PASSES + 2):
             work.record_search(self.conn, pid=self.pid, token=self.token, incomplete=True)
+            self.intended += 1
             self.token = self.next_check()
+            self.check_runs()
         p = lineage.projection(self.conn, self.pid)
         self.assertEqual((p["search_state"], p["passes_without_candidate"]), ("active", 0))
         self.assertNotIn("last_searched_at", json.loads(p["search_json"] or "{}"))

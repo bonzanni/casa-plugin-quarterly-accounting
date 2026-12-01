@@ -484,13 +484,16 @@ class TakeOver(RunCase):
                          [did])
         self.ask()                                   # a late helper told to take A over
         before = self.counter()
+        sent = pathlib.Path(staged).read_bytes()
+        changes = self.conn.total_changes
         with self.assertRaises(db.Refusal) as cm:
             job.claim(self.conn, a, take_over=True)
         self.assertEqual(str(cm.exception), NOT_CURRENT)
+        self.assertEqual(self.conn.total_changes, changes)   # refused before any write
         self.reopen()
         self.assertEqual(self.conn.execute("SELECT status FROM deliveries WHERE delivery_id=?",
                                            (did,)).fetchone()[0], "staged")
-        self.assertTrue(pathlib.Path(staged).exists())
+        self.assertEqual(pathlib.Path(staged).read_bytes(), sent)
         self.assertEqual((self.count("runs"), self.count("claims"), self.counter()),
                          (2, 2, before))
         self.acts(tb)                                # B's token still acts

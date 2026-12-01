@@ -395,7 +395,8 @@ class TestJob(TempEnv):
         return flat(section(JOB, "**Messages.**", "## Units"))
 
     def test_the_skill_is_a_helpers_and_turns_a_request_back_to_the_desk(self):
-        body = flat(JOB.split("---", 2)[2][:700])
+        body = flat(JOB.split("---", 2)[2][:900])
+        self.assertIn("you never choose a step, an outcome or a token.", body)
         self.assertIn("**Only when your task says to load this skill.** Otherwise load skill "
                       "quarterly-accounting (the desk).", body)
         self.assertIn('`request_work(kind="check", trigger="operator")`, and the desk starts '
@@ -409,7 +410,7 @@ class TestJob(TempEnv):
                       "know your run, call `job_next()` and read what it says.", job)
         first_call = re.search(r"`([a-z_]+)\(", job).group(1)
         self.assertEqual(first_call, "job_next")
-        for phrase in ("call `job_next(pass_token=…)`",
+        for phrase in ("Then do exactly the unit it returns, and call `job_next(pass_token=…)`.",
                        "Keep going until `complete`; what a unit still owes comes again.",
                        "load all a unit needs in ONE `ToolSearch` `select:` call",
                        "Pass `pass_token` to every write whose arguments include it.",
@@ -650,9 +651,9 @@ class TestJob(TempEnv):
         self.assertIn("`post_results(render_ids=<the unit's render_ids>)`; on its receipt, "
                       "`mark_rendering_delivered(render_ids)`.", post)
         self.assertIn("Withheld, or `results` null: mark nothing.", post)
-        view = self.units("view", "## Never")
-        self.assertIn("`show_view(render_id=<the unit's render_id>)`", view)
-        self.assertIn("`mark_rendering_delivered(render_id)`", view)
+        view = flat(self.units("view", "## Never"))
+        self.assertIn("`show_view(render_id=<the unit's render_id>)`; on its receipt, "
+                      "`mark_rendering_delivered(render_id)`.", view)
 
     def test_a_refusal_is_followed_by_job_next_and_a_repeated_one_ends_the_job(self):
         """One session: after a refusal the job asks for its next step; the same refusal

@@ -521,6 +521,7 @@ class RealLedger(StoreCase):
                      "label": r["name"]}
                     for r in self.bf.conn.execute("SELECT account_id, category, name FROM"
                                                   " accounts")]
+        self.intended += 1
         token = self.next_check(generation=st["generation"], registered=st["registered"],
                                 instance=st["instance"], accounts=accounts)
         self.assertTrue(binding.check_setup(self.conn)["can_run"])
@@ -532,6 +533,7 @@ class RealLedger(StoreCase):
                 if self.bf.call("get_transaction", row_id=c["row_id"]).startswith(
                         "no transaction #"):
                     loop.record_not_found(self.conn, token, c["pid"], imp["snapshot"])
+        self.check_runs()
         return token
 
     def imp(self, token):

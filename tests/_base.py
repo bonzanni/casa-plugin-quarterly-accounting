@@ -310,19 +310,20 @@ class StoreCase(TempEnv):
         return tuple(self.conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
                      for t in ("runs", "passes"))
 
+    intended = 0        # the runs a test means to make (check_runs)
+
     def next_check(self, **kw) -> int:
         """The test's next check, abandoning the one before: pass_ with the test's unfinished
-        run taken over by name. Counts every run and pass the test made from its first
-        next_check on and asserts there is exactly one more of each per next_check, so a
-        helper that starts an extra run fails. Returns the token."""
-        if getattr(self, "_checks_from", None) is None:
-            self._checks_from, self._checks = self.runs_and_passes(), 0
-        token = self.pass_(take_over=True, **kw)
-        self._checks += 1
-        base = self._checks_from
-        self.assertEqual(self.runs_and_passes(),
-                         (base[0] + self._checks, base[1] + self._checks))
-        return token
+        run taken over by name. The helper that calls it states the check first
+        (self.intended += 1) and ends with check_runs(). Returns the token."""
+        return self.pass_(take_over=True, **kw)
+
+    def check_runs(self) -> None:
+        """The runs, each with its one pass, are exactly the ones the test intends:
+        `intended` counts the fixture's first run (its setUp says so) and one per check a
+        helper means to start. An extra run, from a doubled take-over or one the code
+        under test caused, fails here."""
+        self.assertEqual(self.runs_and_passes(), (self.intended, self.intended))
 
     def claim_run(self, trigger="cron", take_over=False) -> tuple:
         """The desk's ask and a helper's first claim, nothing more: a check recorded with
