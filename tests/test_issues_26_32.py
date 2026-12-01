@@ -37,7 +37,7 @@ class TestAgeOutIsSpaced(StoreCase):
         return lineage.projection(self.conn, self.pid)["passes_without_candidate"]
 
     def search(self):
-        token = self.pass_()
+        token = self.pass_(take_over=True)
         work.record_search(self.conn, pid=self.pid, token=token, queries=["q"])
 
     def test_back_to_back_checks_count_once_and_a_week_later_counts_again(self):
@@ -95,7 +95,7 @@ class TestAgeOutUnits(StoreCase):
         self.assertEqual(work.triage(self.conn), [])
         # a candidate makes it active again
         self.now += _dt.timedelta(seconds=work.AGE_OUT_REARM_S)
-        self.token = self.pass_()
+        self.token = self.pass_(take_over=True)
         out = work.record_search(self.conn, pid=self.pid, token=self.token,
                                  found_candidate=True)["recorded"][0]
         self.assertEqual((out["search_state"], out["passes_without_candidate"]), ("active", 0))

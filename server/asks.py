@@ -1,28 +1,57 @@
-"""What Ellen asks for, recorded before start_job so no ask is lost, and
-what becomes of it. A request is queued, taken by the run's live pass only, and
-settled reported at that pass's end: the run's one message is its result."""
+"""What the desk asks for, recorded before any helper starts so no ask is lost, and what
+becomes of it. A request is queued, taken by the run's live pass only, and settled reported
+at that pass's end: the run's one message is its result. Every answer about an ask also says
+how the work stands (work_state): the unfinished run, if any, the requests no run has taken,
+and the exact task to start a helper with."""
 from __future__ import annotations
 
 import json
 
 import db
 
-JOB = "quarterly-accounting:work"
-START = {"job": JOB, "task": "Run the accounting work that is waiting.", "context": ""}
 LINES = {"check": "Checking the bank and your email — I'll post the result here.",
          "handover": "Filed. Checking it against the payments — I'll post what I find."}
-BUSY_NO_RESULT = "The accounting job was busy just now. If no result comes, ask again."
+CLOSING = "A check is just finishing. This is recorded and starts right after it."
 DONE_ALREADY = "That's done already — ask me for the status to see it."
+HELPER_TASK = "Run the accounting work that is waiting: load the skill quarterly-job and follow it."
+
+
+def take_over_task(run) -> str:
+    """The task for a helper that takes over the unfinished run `run`: its first call is
+    the take-over."""
+    return HELPER_TASK + (f" The earlier run {run} died: take it over with "
+                          f"job_next(run=\"{run}\", take_over=true).")
+
+
+def work_state(conn) -> dict:
+    """How the work stands: `running`, the unfinished run (job.current_run) or None;
+    `waiting`, the requests no run has taken; `helper_task`, the task to start a helper with
+    when nothing runs and something waits; `take_over_task`, the task for a helper that takes
+    the unfinished run over. Which of them to act on is the desk's judgment."""
+    import job
+    running = job.current_run(conn)
+    waiting = conn.execute("SELECT count(*) FROM work_requests WHERE state='queued'"
+                           ).fetchone()[0]
+    return {"running": running, "waiting": waiting,
+            "helper_task": HELPER_TASK if running is None and waiting > 0 else None,
+            "take_over_task": take_over_task(running["run"]) if running is not None else None}
+
+
+def _closing(state) -> bool:
+    """An unfinished run that takes no more asks: what is recorded now waits for the next."""
+    return state["running"] is not None and state["running"]["closing"]
 
 
 def request_work(conn, kind, trigger, doc_ids=None, quarter=None) -> dict:
     """`quarter`: an operator check that names a quarter ("check Q2") makes it
-    the run's main quarter — the end message's header and its [Get package] quarter."""
+    the run's main quarter — the end message's header and its [Get package] quarter.
+    The line: the ask's own while nothing runs or the running check takes it; CLOSING while
+    the unfinished run takes nothing more."""
     if kind not in ("check", "handover"):
         raise db.Refusal("kind is 'check' or 'handover'")
     if trigger not in ("cron", "operator"):
         raise db.Refusal("trigger is 'cron' or 'operator'")
-    import cards, dates, work
+    import cards, dates, job, work
     if quarter is not None:
         if kind != "check":
             raise db.Refusal("quarter goes with a check")
@@ -50,13 +79,15 @@ def request_work(conn, kind, trigger, doc_ids=None, quarter=None) -> dict:
         if quarter is not None and trigger == "operator" and cards.before_the_books(conn, quarter):
             # #55: getting a quarter
             # before the books' start done moves the start to its first day, then checks it
-            if _live_run(conn):
-                # A running check already read the bank from the old start;
-                # its list cannot take the newly included payments, so nothing moves and
-                # nothing is asked: the operator asks again when it has finished
-                return {"request_id": None, "kind": "work", "start_job": None,
-                        "line": f"A check is running right now. When it has finished, ask "
-                                f"me again to do {cards._qn(quarter)}."}
+            if job.current_run(conn) is not None:
+                # An unfinished check read the bank from the old start; its list
+                # cannot take the newly included payments, so nothing moves and nothing
+                # is recorded: the operator asks again when it has finished
+                return {"request_id": None, "kind": "work",
+                        "line": f"A check is running right now, so nothing was recorded. "
+                                f"When it has finished, ask me again to do "
+                                f"{cards._qn(quarter)}.",
+                        **work_state(conn)}
             first = work.start_from_in_tx(conn, quarter)
             line = (f"Starting the books from {dates.long_day(first)} and checking "
                     f"{cards._qn(quarter)} — I'll post the result here.")
@@ -64,42 +95,33 @@ def request_work(conn, kind, trigger, doc_ids=None, quarter=None) -> dict:
                            " created_at, state, quarter) VALUES (?,?,?,?,?, 'queued', ?)",
                            (kind, trigger, json.dumps(ids), db.next_seq(conn),
                             db.now(), quarter)).lastrowid
-    return {"request_id": rid, "kind": "work", "line": line, "start_job": dict(START)}
+        state = work_state(conn)
+    return {"request_id": rid, "kind": "work",
+            "line": CLOSING if _closing(state) else line, **state}
 
 
-def _live_run(conn) -> bool:
-    """The latest claim's run will still take a queued ask: its job id has no
-    runs.completed_at and its end message is not yet composed — a
-    run whose runs.end_render_id is set ('' included) takes nothing more (loop.take), so an
-    ask queued then is answered BUSY_NO_RESULT, never the ask's own line."""
-    top = conn.execute("SELECT job_id FROM claims ORDER BY gen DESC LIMIT 1").fetchone()
-    if top is None:
-        return False
-    r = conn.execute("SELECT completed_at, end_render_id FROM runs WHERE job_id=?",
-                     (top[0],)).fetchone()
-    return r is None or (r[0] is None and r[1] is None)
-
-
-def ask_state(conn, kind, request_id) -> dict:
-    """Read-only: will the running job take this ask? `taken`, or `queued` with a
-    live run, says the ask's own line; `queued` with none, BUSY_NO_RESULT; anything else
-    is `done` (DONE_ALREADY)."""
+def ask_state(conn, kind=None, request_id=None) -> dict:
+    """Read-only. With no arguments: how the work stands (work_state). With an ask's kind and
+    request_id, also that ask's `state` and the line to say: `taken`, or `queued` while
+    nothing runs or the running check takes it, says the ask's own line; `queued` behind a
+    run that is finishing, CLOSING; anything else is `done` (DONE_ALREADY)."""
+    if kind is None and request_id is None:
+        return work_state(conn)
     if kind != "work":
         raise db.Refusal("kind is 'work', as the ask returned it")
     r = conn.execute("SELECT * FROM work_requests WHERE request_id=?",
                      (request_id,)).fetchone()
     if r is None:
         raise db.Refusal("there is no such ask: pass the request_id the ask returned")
-    live = _live_run(conn)
+    work = work_state(conn)
     state = {"taken": "taken", "queued": "queued"}.get(r["state"], "done")
-    own = LINES[r["kind"]]
-    if state == "taken" or (state == "queued" and live):
-        line = own
+    if state == "taken":
+        line = LINES[r["kind"]]
     elif state == "queued":
-        line = BUSY_NO_RESULT
+        line = CLOSING if _closing(work) else LINES[r["kind"]]
     else:
         line = DONE_ALREADY
-    return {"state": state, "live_run": live, "line": line}
+    return {"state": state, "line": line, **work}
 
 
 def take_queued(conn, pass_id) -> list:

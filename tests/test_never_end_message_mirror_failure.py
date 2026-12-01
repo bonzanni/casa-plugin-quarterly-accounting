@@ -197,8 +197,8 @@ class LateHandover(StoreCase):
                                                   doc_ids=[doc["doc_id"]]))
         import asks
         said = asks.ask_state(self.conn, "work", ask["request_id"])   # The window
-        self.assertEqual((said["state"], said["live_run"], said["line"]),
-                         ("queued", False, asks.BUSY_NO_RESULT))
+        self.assertEqual((said["state"], said["running"]["closing"], said["line"]),
+                         ("queued", True, asks.CLOSING))
         u = self.drv.next()
         self.assertEqual(u["unit"], "post")                    # not the handover's vendor
         self.assertEqual(u["render_ids"], [composed])

@@ -93,7 +93,7 @@ class Schema12(StoreCase):
         self.assertEqual((run[0], run[1]), ("scheduled", self.pass_id))
         self.assertEqual(self.conn.execute("SELECT count(*) FROM probes").fetchone()[0], 4)
         first = self.job_id
-        self.run_claim()
+        self.run_claim(started_by="cron", take_over=True)   # it carries the first run's check
         self.assertNotEqual(first, self.job_id)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM runs").fetchone()[0], 2)
         self.work_rows([1, 2])

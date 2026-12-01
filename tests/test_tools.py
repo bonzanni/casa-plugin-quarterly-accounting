@@ -217,7 +217,7 @@ class TestPassTokens(ToolCase):
         self.classify(pid, {"software"})
         self.settle(pid)
         pkg = package.build_quarterly_package(self.conn, "2026-Q3")
-        self.pass_()                                          # a newer pass reclaims the marker
+        self.pass_(take_over=True)                                          # a newer pass reclaims the marker
         self.assertTrue(_text("stage_for_delivery", channel="telegram",
                               package_id=pkg["package_id"], pass_token=token)
                         .startswith("refused: this pass is no longer the current one"))

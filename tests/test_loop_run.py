@@ -288,7 +288,7 @@ class Surface(StoreCase):
         passes.record_probe(self.conn, t, "gmail", False, "down")
         passes.record_probe(self.conn, t, "gmail", False, "down")      # the same run
         self.assertEqual(runs(), 1)
-        t = self.run_claim()
+        t = self.run_claim(take_over=True)
         passes.record_probe(self.conn, t, "gmail", False, "down")
         self.assertEqual(runs(), 2)
         passes.record_probe(self.conn, t, "gmail", True)

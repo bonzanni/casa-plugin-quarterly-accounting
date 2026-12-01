@@ -147,7 +147,7 @@ class PagesOfACard(StoreCase):
         # one match to confirm: the list carries a button, so it is a card with pages
         p = self.conn.execute("SELECT pid FROM projections ORDER BY pid DESC").fetchone()[0]
         matches.propose_match(self.conn, pid=p, doc_id=self.doc(amount_minor=1699),
-                              expected_revision=self.rev(p), token=self.pass_(),
+                              expected_revision=self.rev(p), token=self.pass_(take_over=True),
                               document_date="2026-09-14")
         with mock.patch.object(views, "PAGES_VALUE_BYTES", 20_000), FakeBroker() as b:
             out = posting.show_view(self.conn, view="missing", quarter="2026-Q3")

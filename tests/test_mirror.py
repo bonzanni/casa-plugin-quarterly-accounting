@@ -127,7 +127,7 @@ class Mirror(StoreCase):
                           "next check."])                # Alerts, one per row and payload
         self.assertEqual(lineage_error(self.conn, pid), "refused: stale generation")
         self.assertTrue(mirror.plan(self.conn))              # still owed: the next run writes it
-        self.run_claim(instance=self.LEDGER)
+        self.run_claim(instance=self.LEDGER, take_over=True)
         mirror.start(self.conn, self.job_id)
         self.assertEqual(sorted(c["tool"] for c in
                                 mirror.hand_calls(self.conn, self.job_id, budget=50)),
@@ -412,7 +412,7 @@ class RealBankFeed(StoreCase):
         import ledger
         import loop
         import passes
-        token = self.run_claim(instance=self.bf.instance(), generation=self.bf.generation())
+        token = self.run_claim(instance=self.bf.instance(), generation=self.bf.generation(), take_over=True)
         with db.tx(self.conn):
             acq = loop.hand_acquisition(self.conn, token, self.pass_id)
         passes.record_probe(self.conn, token, "bank_sync", True, acq=acq)

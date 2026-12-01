@@ -288,57 +288,67 @@ class StoreCase(TempEnv):
             db._clock = real
 
     def pass_(self, trigger="operator", generation=0, registered=None, accounts=None,
-              instance=None):
+              instance=None, take_over=False):
         """run_claim's alias for the tests written before the simple loop: end any live pass
         (end_live_pass), claim a new run (`trigger` "cron": a schedule's) with its four
         probes, and hand its pass an acquisition with the bank_sync probe recorded for it
-        (self.acq), so an import under the token is the run's own read. Returns the
+        (self.acq), so an import under the token is the run's own read. `take_over`: the
+        test's unfinished run is taken over by the new one (claim_run). Returns the
         token."""
         import loop
         self.end_live_pass()
         token = self.run_claim(started_by="scheduled" if trigger == "cron" else "operator",
                                instance=instance, generation=generation,
-                               registered=registered, accounts=accounts)
+                               registered=registered, accounts=accounts, take_over=take_over)
         with db.tx(self.conn):
             self.acq = loop.hand_acquisition(self.conn, token, self.pass_id)
         import passes
         passes.record_probe(self.conn, token, "bank_sync", True, acq=self.acq)
         return token
 
-    def claim_run(self, trigger="cron") -> tuple:
+    def claim_run(self, trigger="cron", take_over=False) -> tuple:
         """The desk's ask and a helper's first claim, nothing more: a check recorded with
-        `trigger` when no request is waiting, then job.claim with no run. An unfinished run
-        left by an earlier claim of the test is taken over by name, and what its pass had
-        taken carries over. Returns (token, run id)."""
+        `trigger` when no request is waiting, then job.claim with no run. `take_over`: an
+        unfinished run left by an earlier claim of the test is taken over by name, and what
+        its pass had taken carries over (and counts as waiting); without it, such a run
+        refuses the claim. Returns (token, run id)."""
         import asks, job
-        if self.conn.execute("SELECT 1 FROM work_requests WHERE state IN ('queued', 'taken')"
+        cur = job.current_run(self.conn) if take_over else None
+        waiting = "('queued', 'taken')" if cur is not None else "('queued')"
+        if self.conn.execute("SELECT 1 FROM work_requests WHERE state IN " + waiting
                              ).fetchone() is None:
             asks.request_work(self.conn, "check", trigger)
-        cur = job.current_run(self.conn)
         if cur is None:
             return job.claim(self.conn)
         return job.claim(self.conn, cur["run"], take_over=True)
 
     def run_claim(self, started_by="operator", instance=None, generation=0, job_id=None,
-                  registered=None, accounts=None):
+                  registered=None, accounts=None, take_over=False):
         """A job run as the real cursor makes one: the desk's ask (a check, the operator's
         or — any other `started_by` — a schedule's, when the test recorded none), job.claim's
-        claim (claim_run), the run's pass under the claim's token, its runs row, and the
-        four probes a run records first (the ledger probe carries `instance`). `job_id`: the
-        id of the test's unfinished run, which claims again instead. Sets self.job_id,
+        claim (claim_run; `take_over` as there), the run's pass under the claim's token, its
+        runs row, and the four probes a run records first (the ledger probe carries
+        `instance`). A new run must be of the starter asked for: the requests it takes
+        decide, so a test whose waiting requests make it the other's fails here. `job_id`:
+        the id of the test's unfinished run, which claims again instead. Sets self.job_id,
         self.token, self.pass_id and returns the token. No test inserts into claims, runs
         or run_work itself (work_rows below is the one exception).
         `registered` and `accounts`: the ledger probe's registrations and the accounts the
         bank_accounts probe lists (default: the bound account)."""
         import job, passes
-        if job_id is not None:
+        new = job_id is None
+        if not new:
             token, job_id = job.claim(self.conn, job_id)
         else:
-            token, job_id = self.claim_run("operator" if started_by == "operator" else "cron")
+            token, job_id = self.claim_run("operator" if started_by == "operator" else "cron",
+                                           take_over=take_over)
         run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (job_id,)).fetchone()
         m = self.conn.execute("SELECT * FROM pass_marker WHERE id=1").fetchone()
         # job.claim makes the run and starts its one pass
         assert run is not None and m["live"] and run["pass_id"] == m["pass_id"], (run, m)
+        if new:
+            assert run["started_by"] == ("operator" if started_by == "operator"
+                                         else "scheduled"), (started_by, run["started_by"])
         b = self.conn.execute("SELECT account_id FROM binding").fetchone()
         accts = accounts if accounts is not None else (
             [{"account_id": b[0], "category": "company", "label": "Zakelijk"}] if b else [])

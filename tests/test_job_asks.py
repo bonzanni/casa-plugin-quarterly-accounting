@@ -1,4 +1,4 @@
-"""Work requests are recorded before start_job,
+"""Work requests are recorded before any helper starts,
 taken only by the live job pass, and given a disposition in the transaction that decides it
 (the run's one pass takes every request at its claim, and its end
 settles them done and reported — the run's one message is their result)."""
@@ -6,10 +6,10 @@ from tests._base import StoreCase
 
 
 class Requests(StoreCase):
-    def test_request_records_then_offers_start_job(self):
+    def test_request_records_then_offers_the_helpers_task(self):
         import asks
         out = asks.request_work(self.conn, "check", "operator")
-        self.assertEqual(out["start_job"]["job"], "quarterly-accounting:work")
+        self.assertEqual(out["helper_task"], asks.HELPER_TASK)
         self.assertEqual(self.conn.execute("SELECT state FROM work_requests").fetchone()[0],
                          "queued")
 

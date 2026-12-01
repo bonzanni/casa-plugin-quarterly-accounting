@@ -244,7 +244,7 @@ class DeskHandover(StoreCase):
             ask = qa_server.TOOLS["request_work"]["fn"]({"kind": "handover",
                                                          "trigger": "operator",
                                                          "doc_ids": [doc["doc_id"]]})
-            self.assertEqual(ask["start_job"]["job"], "quarterly-accounting:work")
+            self.assertEqual(ask["helper_task"], __import__("asks").HELPER_TASK)
             drv.run_job()
         rows = [tuple(r) for r in self.conn.execute(
             "SELECT pid, why, outcome FROM run_work WHERE job_id=?", (drv.run,))]

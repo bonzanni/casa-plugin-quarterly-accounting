@@ -19,7 +19,7 @@ class TestPassMarker(StoreCase):
         with self.assertRaises(db.Refusal):
             with db.tx(self.conn):
                 passes.check_token(self.conn, t)
-        t2 = self.pass_("cron")                     # the next run's pass starts
+        t2 = self.pass_("cron", take_over=True)                     # the next run's pass starts
         self.assertGreater(t2, t)
         with db.tx(self.conn):
             passes.check_token(self.conn, t2)
@@ -94,7 +94,7 @@ class TestBankWriteGate(StoreCase):
             passes.remember_ledger(self.conn, passes.current_pass(self.conn)["pass_id"])
         self._populate()
         self.end_live_pass()
-        self.pass_(generation=1, registered={})
+        self.pass_(generation=1, registered={}, take_over=True)
         g = passes.bank_write_gate(self.conn)
         self.assertFalse(g["allowed"])
         self.assertIn("reset", g["reason"].lower())
@@ -109,7 +109,7 @@ class TestBankWriteGate(StoreCase):
         # same generation, same ledger instance (self.LEDGER, unchanged) — only the
         # registered workflows cleared, which is not what a restore or an erasure
         # (delete_all_data mints a NEW instance) would leave behind
-        self.pass_(generation=2, registered={})
+        self.pass_(generation=2, registered={}, take_over=True)
         self.assertTrue(passes.bank_write_gate(self.conn)["allowed"])
 
     def test_upgrade_without_restore_reports_older_writes(self):
@@ -132,15 +132,15 @@ class TestBankWriteGate(StoreCase):
             self.conn.execute("INSERT INTO documents(sha256, ext, size, kind, source,"
                               " extraction_author, ingested_at, ingest_quarter) VALUES"
                               " ('ab', 'pdf', 1, 'invoice', 'gmail', 'resident', 'x', '2026-Q3')")
-        self.pass_(generation=1, registered={version.WORKFLOW: "b-1"})
+        self.pass_(generation=1, registered={version.WORKFLOW: "b-1"}, take_over=True)
         self.assertFalse(passes.bank_write_gate(self.conn)["allowed"])
-        self.pass_(generation=2, registered={})                 # the operator restored
+        self.pass_(generation=2, registered={}, take_over=True)                 # the operator restored
         self.assertTrue(passes.bank_write_gate(self.conn)["allowed"])
 
     def claim_without_probes(self):
         """A new run's claim (its pass started), before it records any probe."""
         self.end_live_pass()
-        return self.claim_run("cron")[0]
+        return self.claim_run("cron", take_over=True)[0]
 
     def test_no_ledger_probe_this_pass_is_refused(self):
         self.claim_without_probes()
@@ -163,19 +163,19 @@ class TestBankWriteGate(StoreCase):
             passes.remember_ledger(self.conn, passes.current_pass(self.conn)["pass_id"])
 
         other = "b" * 32
-        self.pass_(generation=0, registered={}, instance=other)
+        self.pass_(generation=0, registered={}, instance=other, take_over=True)
         g = passes.bank_write_gate(self.conn)
         self.assertFalse(g["allowed"])
         self.assertIn("not the one this store was built on", g["reason"])
 
-        self.pass_(generation=0, registered={}, instance=other)      # still refused, next pass
+        self.pass_(generation=0, registered={}, instance=other, take_over=True)      # still refused, next pass
         self.assertFalse(passes.bank_write_gate(self.conn)["allowed"])
 
         self.granted(binding.acknowledge_ledger_reset_in_tx)
-        self.pass_(generation=0, registered={}, instance=other)      # allowed after the ack
+        self.pass_(generation=0, registered={}, instance=other, take_over=True)      # allowed after the ack
         self.assertTrue(passes.bank_write_gate(self.conn)["allowed"])
 
-        self.pass_(generation=0, registered={})                      # back to the bound instance
+        self.pass_(generation=0, registered={}, take_over=True)                      # back to the bound instance
         self.assertTrue(passes.bank_write_gate(self.conn)["allowed"])
 
     def test_a_restored_refusal_stays_sticky_even_when_a_later_pass_reports_the_old_generation(self):
@@ -189,13 +189,13 @@ class TestBankWriteGate(StoreCase):
         self._populate()
         self.end_live_pass()
 
-        self.pass_(generation=1, registered={})            # a restore: remembered 0 != seen 1
+        self.pass_(generation=1, registered={}, take_over=True)            # a restore: remembered 0 != seen 1
         g = passes.bank_write_gate(self.conn)
         self.assertFalse(g["allowed"])
         self.assertIn("restored", g["reason"].lower())
         self.end_live_pass()
 
-        self.pass_(generation=0, registered={})            # generation reverts to match remembered
+        self.pass_(generation=0, registered={}, take_over=True)            # generation reverts to match remembered
         g2 = passes.bank_write_gate(self.conn)
         self.assertFalse(g2["allowed"])                    # still refused: the sticky, not a recompute
         self.assertEqual(g2["reason"], g["reason"])
@@ -349,7 +349,7 @@ class TestReset(StoreCase):
         with db.tx(self.conn):
             passes.remember_ledger(self.conn, passes.current_pass(self.conn)["pass_id"])
         self._populate_projection()
-        self.pass_(generation=1, registered={})            # a restore: sticks a "restored" row
+        self.pass_(generation=1, registered={}, take_over=True)            # a restore: sticks a "restored" row
         passes.bank_write_gate(self.conn)
         row = self.conn.execute("SELECT value FROM meta WHERE key='gate_refusal'").fetchone()
         self.assertEqual(json.loads(row[0])["kind"], "restored")

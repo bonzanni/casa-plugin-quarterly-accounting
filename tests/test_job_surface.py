@@ -106,7 +106,7 @@ class SurfaceBound(StoreCase):
                       "being searched.", " ".join(speak["text"].split()))
         self.assertNotIn("Re-authorise", speak["text"])
         # a Gmail that stopped letting the specialist in is still the re-authorisation
-        tok = self.pass_("cron")
+        tok = self.pass_("cron", take_over=True)
         passes.record_probe(self.conn, tok, "gmail", True)
         passes.record_probe(self.conn, tok, "gmail", False, "token expired")
         self.streak()
@@ -158,7 +158,8 @@ class ToolLayer(StoreCase):
 
     def test_request_work_then_job_status_then_job_next(self):
         out = self.call("request_work", kind="check", trigger="operator")
-        self.assertEqual(out["start_job"]["job"], "quarterly-accounting:work")
+        self.assertEqual(out["helper_task"], "Run the accounting work that is waiting: load "
+                                             "the skill quarterly-job and follow it.")
         self.assertEqual(out["line"], "Checking the bank and your email — I'll post the "
                                       "result here.")
         self.assertEqual(self.call("job_status", run="0123abcd-0000"),

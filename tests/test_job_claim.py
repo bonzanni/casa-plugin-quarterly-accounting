@@ -198,7 +198,9 @@ class FirstClaim(RunCase):
                 if imported:
                     self.import_again()
                 self.ask(trigger, "handover", [self.doc()])
-                job.claim(self.conn)
+                _, run = job.claim(self.conn)
+                self.assertEqual(self.run_row(run)["started_by"],
+                                 "operator" if trigger == "operator" else "scheduled")
                 self.assertEqual([tuple(r) for r in self.conn.execute(
                     "SELECT kind, trigger, state FROM work_requests ORDER BY request_id")],
                     [(k, trigger, "taken") for k in kinds])

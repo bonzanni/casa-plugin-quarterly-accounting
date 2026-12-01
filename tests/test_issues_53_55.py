@@ -196,15 +196,17 @@ class PlainWords(_Cards):
 
 class GetItDoneWhileARunIsLive(_Cards):
     """A running check read the bank from the old start; nothing moves and
-    nothing is asked, and the operator is told to ask again."""
+    nothing is recorded, and the operator is told to ask again."""
 
     def test_nothing_moves_and_nothing_is_queued(self):
         import asks
         n = self.conn.execute("SELECT count(*) FROM work_requests").fetchone()[0]
         out = asks.request_work(self.conn, "check", "operator", quarter="2026-Q2")
-        self.assertIsNone(out["start_job"])
-        self.assertEqual(out["line"], "A check is running right now. When it has finished, "
-                                      "ask me again to do Q2.")
+        self.assertIsNone(out["request_id"])
+        self.assertEqual(out["running"]["run"], self.job_id)
+        self.assertIsNone(out["helper_task"])
+        self.assertEqual(out["line"], "A check is running right now, so nothing was recorded. "
+                                      "When it has finished, ask me again to do Q2.")
         self.assertEqual(self.conn.execute("SELECT watermark FROM binding").fetchone()[0],
                          "2026-07-01")
         self.assertEqual(self.conn.execute("SELECT count(*) FROM work_requests").fetchone()[0],
@@ -263,7 +265,7 @@ class AnOperatorsAskGetsTheOperatorsCard(_Cards):
         self.pay("Twilio", 2000, "2026-08-14")
         self.pay("Notion", 900, "2026-10-02")
         self.end_live_pass()
-        self.run_claim(started_by="scheduled")
+        self.run_claim(started_by="scheduled", take_over=True)
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q3")
         self.run_claim(job_id=self.job_id)           # asked while it runs: its claim takes it
         run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (self.job_id,)).fetchone()
@@ -278,7 +280,7 @@ class AnOperatorsAskGetsTheOperatorsCard(_Cards):
         import loop
         self.pay("Twilio", 2000, "2026-08-14")
         self.end_live_pass()
-        self.run_claim(started_by="scheduled")
+        self.run_claim(started_by="scheduled", take_over=True)
         run = self.conn.execute("SELECT * FROM runs WHERE job_id=?", (self.job_id,)).fetchone()
         with db.tx(self.conn):
             rid = loop.run_message(self.conn, self.job_id, run)

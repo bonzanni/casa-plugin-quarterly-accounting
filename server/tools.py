@@ -566,11 +566,10 @@ def t_request_work(args):
 
 @register("ask_state",
           "Read-only: will the running accounting job take this ask? Say its `line`.",
-          obj({"kind": S, "request_id": I}, ("kind", "request_id")))
+          obj({"kind": S, "request_id": I}))
 def t_ask_state(args):
     import asks
-    _need(args, "kind", "request_id")
-    return asks.ask_state(conn(), args["kind"], _int(args, "request_id"))
+    return asks.ask_state(conn(), args.get("kind"), _int(args, "request_id"))
 
 
 @register("set_aside",

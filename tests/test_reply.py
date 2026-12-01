@@ -662,11 +662,11 @@ class TestIdentity(Base):
         z = self.item("Zapier", 9900, "2026-09-17")
         self.deliver()
         if between == "alert":
-            t = self.pass_()
+            t = self.pass_(take_over=True)
             passes.record_probe(self.conn, t, "gmail", False, "invalid_grant")
             speak = self.end_and_speak()
             views.mark_rendering_delivered(self.conn, speak["render_id"])
-            self.token = self.pass_()
+            self.token = self.pass_(take_over=True)
         else:
             it = views.build_review(self.conn, view="item", pid=z)
             views.mark_rendering_delivered(self.conn, it["render_id"])

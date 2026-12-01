@@ -45,7 +45,7 @@ class TestAdmission(Base):
         self.assertEqual(states, {1: "superseded", 2: "active"})
 
     def test_refused_without_the_account_seen_this_pass(self):
-        t = self.pass_(accounts=[])
+        t = self.pass_(accounts=[], take_over=True)
         with self.assertRaises(db.Refusal) as cm:
             ledger.import_ledger_export(self.conn, path=self.export_csv([{"row_id": 1}]), token=t,
                                         ledger_instance=self.LEDGER, acq=self.acq)
@@ -135,10 +135,10 @@ class TestResolution(Base):
         self.imp([{"row_id": 2}])
         (old,) = self.live()
         self.granted(binding.acknowledge_ledger_reset_in_tx)
-        self.token = self.pass_(instance="c" * 32)
+        self.token = self.pass_(instance="c" * 32, take_over=True)
         self.instance = "c" * 32
         self.imp([{"row_id": 1, "first_seen": "2026-09-01T00:00:00Z"}])       # re-bound
-        self.token = self.pass_(instance="c" * 32)
+        self.token = self.pass_(instance="c" * 32, take_over=True)
         out = self.imp([{"row_id": 1, "first_seen": "2026-09-01T00:00:00Z"},
                         {"row_id": 2, "first_seen": "2026-09-02T00:00:00Z"}])
         self.assertEqual(out["merged"], [])
@@ -230,13 +230,13 @@ class TestDeliveredBankHalf(Base):
                              .fetchone()), pid=pid)
         self.granted(binding.acknowledge_ledger_reset_in_tx)
         other = "b" * 32
-        self.token = self.pass_(instance=other)
+        self.token = self.pass_(instance=other, take_over=True)
         self.instance = other
         out = self.imp([{"row_id": 1, "first_seen": "2026-09-01T00:00:00Z",
                          "amount_minor": 9900, "counterparty": "Zapier"}])
         self.assertEqual(out["delivered_changes"], 1)
         self.assertEqual([a["change"] for a in self.alerts()], ["erased"])
-        self.token = self.pass_(instance=other)
+        self.token = self.pass_(instance=other, take_over=True)
         out = self.imp([{"row_id": 1, "first_seen": "2026-09-01T00:00:00Z",
                          "amount_minor": 9900, "counterparty": "Zapier"}])
         self.assertEqual(out["delivered_changes"], 0)
@@ -321,7 +321,7 @@ class TestInstance(Base):
     def test_another_instance_imports_and_ends_nothing(self):
         # A different ledger carrying the same account and none of our rows
         self.imp([{"row_id": 1}])
-        self.token = self.pass_(instance=self.OTHER)
+        self.token = self.pass_(instance=self.OTHER, take_over=True)
         self.instance = self.OTHER
         with self.assertRaises(db.Refusal):
             self.imp([{"row_id": 7, "first_seen": "2026-08-01T00:00:00Z"}])
@@ -330,7 +330,7 @@ class TestInstance(Base):
 
     def test_an_export_from_another_instance_than_the_probe_is_refused(self):
         self.imp([{"row_id": 1}])
-        self.token = self.pass_()
+        self.token = self.pass_(take_over=True)
         self.instance = self.OTHER          # list_backups said LEDGER; the export says OTHER
         with self.assertRaises(db.Refusal):
             self.imp([])
@@ -345,9 +345,9 @@ class TestInstance(Base):
         import passes
         self.imp([{"row_id": 1}])
         for _ in range(2):
-            self.pass_(instance=self.OTHER)
+            self.pass_(instance=self.OTHER, take_over=True)
             self.assertFalse(passes.bank_write_gate(self.conn)["allowed"])
-        self.pass_()
+        self.pass_(take_over=True)
         self.assertTrue(passes.bank_write_gate(self.conn)["allowed"])
 
     def test_the_operators_word_rebinds_the_store(self):
@@ -355,7 +355,7 @@ class TestInstance(Base):
         self.imp([{"row_id": 1}])
         (old,) = self.live()
         self.granted(binding.acknowledge_ledger_reset_in_tx)
-        self.token = self.pass_(instance=self.OTHER)
+        self.token = self.pass_(instance=self.OTHER, take_over=True)
         self.instance = self.OTHER
         out = self.imp([{"row_id": 1, "first_seen": "2026-09-01T00:00:00Z",
                          "counterparty": "Zapier", "amount_minor": 9900,
@@ -378,14 +378,14 @@ class TestInstance(Base):
         import passes
         self.imp([{"row_id": 1}])
         self.granted(binding.acknowledge_ledger_reset_in_tx)
-        self.token = self.pass_()
+        self.token = self.pass_(take_over=True)
         self.imp([{"row_id": 1}])                         # the same instance
         self.assertEqual(binding.get(self.conn)["ledger_reset_ack"], 0)
-        self.pass_(instance=self.OTHER)
+        self.pass_(instance=self.OTHER, take_over=True)
         self.assertFalse(passes.bank_write_gate(self.conn)["allowed"])
 
     def test_nothing_is_imported_while_the_gate_refuses(self):
-        self.token = self.pass_(generation=1, registered={version.WORKFLOW: "b-1"})
+        self.token = self.pass_(generation=1, registered={version.WORKFLOW: "b-1"}, take_over=True)
         with self.assertRaises(db.Refusal):
             self.imp([{"row_id": 1}])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM projections").fetchone()[0], 0)
@@ -398,7 +398,7 @@ class TestInstance(Base):
 
     def test_an_other_instance_refusal_met_by_the_import_is_recorded(self):
         self.imp([{"row_id": 1}])
-        self.token = self.pass_(instance=self.OTHER)
+        self.token = self.pass_(instance=self.OTHER, take_over=True)
         self.instance = self.OTHER
         with self.assertRaises(db.Refusal):
             self.imp([{"row_id": 7}])
@@ -522,7 +522,7 @@ class RealLedger(StoreCase):
                     for r in self.bf.conn.execute("SELECT account_id, category, name FROM"
                                                   " accounts")]
         token = self.pass_(generation=st["generation"], registered=st["registered"],
-                           instance=st["instance"], accounts=accounts)
+                           instance=st["instance"], accounts=accounts, take_over=True)
         self.assertTrue(binding.check_setup(self.conn)["can_run"])
         if do_import:
             imp = self.imp(token)

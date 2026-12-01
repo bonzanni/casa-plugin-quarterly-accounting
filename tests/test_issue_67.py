@@ -234,12 +234,33 @@ class DeskFiling(Case):
 
 
 class Scope(Case):
-    def test_a_scheduled_run_that_finds_a_queued_handover_still_checks_everything(self):
+    def started_by(self):
+        return self.conn.execute("SELECT started_by FROM runs WHERE job_id=?",
+                                 (self.drv.run,)).fetchone()[0]
+
+    def test_a_schedules_check_queued_beside_an_operators_handover_checks_everything(self):
+        """The operator's handover makes the run the operator's; the schedule's check taken
+        with it widens the run to the full check, the handed document read first."""
         import asks
         doc = self.drv.file_unread("INV-11", "Zapier", 2000, document_date="2026-08-04")
         self.give(doc)
         asks.request_work(self.conn, "check", "cron")       # the schedule's own ask
         units = self.go()
+        self.assertEqual(self.started_by(), "operator")
+        self.assertIn("probes", kinds(units))
+        self.assertLess(kinds(units).index("reading"), kinds(units).index("probes"))
+
+    def test_a_scheduled_run_that_takes_a_handover_alone_still_checks_everything(self):
+        """A run that takes no operator's request is scheduled; one that takes a handover
+        alone records its own check too, so it checks everything."""
+        import asks
+        doc = self.drv.file_unread("INV-15", "Zapier", 2000, document_date="2026-08-04")
+        asks.request_work(self.conn, "handover", "cron", doc_ids=[doc])
+        units = self.go()
+        self.assertEqual(self.started_by(), "scheduled")
+        self.assertEqual(sorted(tuple(r) for r in self.conn.execute(
+            "SELECT kind, trigger FROM work_requests WHERE pass_id=(SELECT pass_id FROM runs"
+            " WHERE job_id=?)", (self.drv.run,))), [("check", "cron"), ("handover", "cron")])
         self.assertIn("probes", kinds(units))
         self.assertLess(kinds(units).index("reading"), kinds(units).index("probes"))
 

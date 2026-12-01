@@ -26,7 +26,7 @@ class Base(StoreCase):
         """A run's pass (pass_) with bank-feed's own ledger state, and its import under the
         run's acquisition."""
         self.token = self.pass_(generation=self.bf.generation(), registered=self.bf.registered(),
-                                instance=self.bf.instance())
+                                instance=self.bf.instance(), take_over=True)
         out = ledger.import_ledger_export(self.conn, path=self.bf.export(), token=self.token,
                                           ledger_instance=self.bf.last_export_instance,
                                           acq=self.acq)

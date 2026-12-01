@@ -210,7 +210,7 @@ class ShowMissing(StoreCase):
                                                         "amount_minor": 999}])
         p = self.conn.execute("SELECT pid FROM projections ORDER BY pid DESC").fetchone()[0]
         matches.propose_match(self.conn, pid=p, doc_id=self.doc(amount_minor=999),
-                              expected_revision=self.rev(p), token=self.pass_(),
+                              expected_revision=self.rev(p), token=self.pass_(take_over=True),
                               document_date="2026-09-14")
         out = self.tap(self.status())
         self.assertIn("next", out)
@@ -224,7 +224,7 @@ class ShowMissing(StoreCase):
         self.seed_payments([{"counterparty": "Adobe"}, {"counterparty": "Zapier",
                                                         "amount_minor": 999}])
         p = self.conn.execute("SELECT pid FROM projections ORDER BY pid DESC").fetchone()[0]
-        token = self.pass_()
+        token = self.pass_(take_over=True)
         mid = matches.propose_match(self.conn, pid=p, doc_id=self.doc(amount_minor=999),
                                     expected_revision=self.rev(p), token=token,
                                     document_date="2026-09-14")["match_id"]
@@ -246,7 +246,7 @@ class EveryShowButtonDecidesWhenTapped(StoreCase):
         self.seed_payments([{"counterparty": "Adobe", "amount_minor": 999}])
         p = self.conn.execute("SELECT pid FROM projections").fetchone()[0]
         mid = matches.propose_match(self.conn, pid=p, doc_id=self.doc(amount_minor=999),
-                                    expected_revision=self.rev(p), token=self.pass_(),
+                                    expected_revision=self.rev(p), token=self.pass_(take_over=True),
                                     document_date="2026-09-14")["match_id"]
         with FakeBroker() as b:
             posting.show_view(self.conn, view="status", quarter="2026-Q3")
