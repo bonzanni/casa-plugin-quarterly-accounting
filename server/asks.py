@@ -15,6 +15,13 @@ LINES = {"check": "Checking the bank and your email — I'll post the result her
 CLOSING = "A check is just finishing. This is recorded and starts right after it."
 DONE_ALREADY = "That's done already — ask me for the status to see it."
 HELPER_TASK = "Run the accounting work that is waiting: load the skill quarterly-job and follow it."
+# `next`, when a finished check left documents missing: what to read before ending the turn
+NEXT_MISSING = ("Documents are still missing (left_open). Before you end this turn, read them: "
+                "build_review(view=\"missing\", quarter=\u2026) for each of {quarters}. Whether "
+                "to chase any of them, and with whom, is your call and your role's rules'; if you "
+                "already chased exactly these and nothing changed, do nothing. Nothing you "
+                "write in this turn is shown to the person: if they should know something the "
+                "result card does not say, send it with send_message.")
 
 
 def take_over_task(run) -> str:
@@ -29,19 +36,32 @@ def work_state(conn) -> dict:
     `waiting`, the requests no run has taken; `helper_task`, the task to start a helper with
     when nothing runs and something waits; `take_over_task`, the task for a helper that takes
     the unfinished run over; `left_open`, what the books still lack per quarter, as the views
-    count it (views.left_open), or None when it could not be counted. Which of them to act
-    on is the desk's judgment."""
+    count it (views.left_open), or None when it could not be counted; `next`, when nothing
+    runs or waits and documents are missing, what to read before ending the turn (_next).
+    Which of them to act on is the desk's judgment."""
     import job
     running = job.current_run(conn)
     waiting = conn.execute("SELECT count(*) FROM work_requests WHERE state='queued'"
                            ).fetchone()[0]
+    left_open = counted_left_open(conn)
     return {"running": running, "waiting": waiting,
             "helper_task": HELPER_TASK if running is None and waiting > 0 else None,
             "take_over_task": take_over_task(running["run"]) if running is not None else None,
-            "left_open": _left_open(conn)}
+            "left_open": left_open,
+            "next": _next(running, waiting, left_open)}
 
 
-def _left_open(conn):
+def _next(running, waiting, left_open):
+    """NEXT_MISSING naming every quarter with a missing document, oldest first (left_open's
+    order), only when nothing runs, nothing waits and `left_open` was counted; else None.
+    Read from the facts already in the answer: it adds no query and cannot fail on its own."""
+    if running is not None or waiting or not left_open:
+        return None
+    quarters = [e["quarter"] for e in left_open if e["missing"] > 0]
+    return NEXT_MISSING.format(quarters=", ".join(quarters)) if quarters else None
+
+
+def counted_left_open(conn):
     """views.left_open, or None (unknown) when counting fails: the fact must never cost the
     answer it rides on, nor an ask its record. One line on stderr says why, when it can."""
     import views

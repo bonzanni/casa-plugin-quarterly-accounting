@@ -10,6 +10,20 @@ from tests import test_job_claim as jc
 HELPER = "Run the accounting work that is waiting: load the skill quarterly-job and follow it."
 
 
+NEXT = ("Documents are still missing (left_open). Before you end this turn, read them: "
+        "build_review(view=\"missing\", quarter=\u2026) for each of {quarters}. Whether to chase "
+        "any of them, and with whom, is your call and your role's rules'; if you already "
+        "chased exactly these and nothing changed, do nothing. Nothing you write in this turn "
+        "is shown to the person: if they should know something the result card does not say, "
+        "send it with send_message.")
+
+
+CARD_POSTED = "The result card is posted in the chat; there is nothing to add."
+CARD_POSTED_MISSING = ("The result card is posted in the chat. Documents are still missing: the "
+                       "desk calls ask_state() and, when it gives a next, follows it before "
+                       "ending the turn.")
+
+
 def take_over(run) -> str:
     return (HELPER + f" The earlier run {run} died: take it over with "
             f"job_next(run=\"{run}\", take_over=true).")
@@ -55,7 +69,8 @@ class Asks(StoreCase):
         self.assertTrue(out["done"])
         # #47; 0.11.2: job.CARD_POSTED after a delivered end card
         self.assertRegex(out["text"], r"^Q\d \d{4} checked: |^Nothing to check |"
-                                      + re.escape(job.CARD_POSTED))
+                                      + re.escape(job.CARD_POSTED) + "|"
+                                      + re.escape(job.CARD_POSTED_MISSING))
         self.assertIsNone(job.current_run(self.conn))
 
     def test_ask_state_taken_done_and_refusals(self):
@@ -192,13 +207,13 @@ class TheWork(jc.RunCase):
         asks.request_work(self.conn, "check", "operator")
         during = asks.ask_state(self.conn)
         self.assertEqual(set(during), {"running", "waiting", "helper_task", "take_over_task",
-                                       "left_open"})
+                                       "left_open", "next"})
         self.assertEqual((during["running"]["run"], during["waiting"]), (run, 1))
         self.assertEqual(during["take_over_task"], take_over(run))
         self.finish(token, owed)
         after = asks.ask_state(self.conn)
         self.assertEqual(after, {"running": None, "waiting": 1, "helper_task": HELPER,
-                                 "take_over_task": None, "left_open": []})
+                                 "take_over_task": None, "left_open": [], "next": None})
         # through the tool, with no argument
         self.assertEqual(self.call("ask_state"), after)
         # nothing queued: nothing to start
@@ -206,7 +221,7 @@ class TheWork(jc.RunCase):
         self.assertEqual(asks.ask_state(self.conn), {"running": None, "waiting": 0,
                                                      "helper_task": None,
                                                      "take_over_task": None,
-                                                     "left_open": []})
+                                                     "left_open": [], "next": None})
 
     def test_a_run_that_never_called_in_still_offers_its_take_over(self):
         """A run whose helper claimed and was never heard of again: every ask names it and
@@ -460,7 +475,7 @@ class LeftOpen(jc.RunCase):
             before = self.count("work_requests")
             out = asks.request_work(self.conn, "check", "operator")
         self.assertEqual(state, {"running": None, "waiting": 0, "helper_task": None,
-                                 "take_over_task": None, "left_open": None})
+                                 "take_over_task": None, "left_open": None, "next": None})
         self.assertEqual((out["line"], out["waiting"], out["helper_task"], out["left_open"]),
                          (asks.LINES["check"], 1, HELPER, None))
         self.assertEqual(self.count("work_requests"), before + 1)
@@ -552,6 +567,143 @@ class LeftOpen(jc.RunCase):
         self.assertEqual(self.seen("2026-Q3"), (1, 0))
         self.assertEqual(asks.ask_state(self.conn)["left_open"],
                          [{"quarter": "2026-Q3", "missing": 1, "to_confirm": 0}])
+
+    def steps_to(self, unit) -> dict:
+        """The claimed run's units carried out until one of kind `unit` is handed out."""
+        for _ in range(400):
+            u = self.drv.next()
+            if u["unit"] == unit:
+                return u
+            self.assertNotEqual(u["unit"], "complete", unit)
+            self.drv.do(u, self.drv.token)
+        raise AssertionError(f"no {unit} unit")
+
+    def test_the_next_text(self):
+        import asks
+        self.assertEqual(asks.NEXT_MISSING, NEXT)
+
+    def test_next_names_the_missing_view_after_a_check_that_left_documents_missing(self):
+        import asks
+        drv = self.books()
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+        self.check()
+        state = asks.ask_state(self.conn)
+        self.assertEqual(state["left_open"],
+                         [{"quarter": "2026-Q3", "missing": 1, "to_confirm": 0}])
+        self.assertEqual(state["next"], NEXT.format(quarters="2026-Q3"))
+        self.assertEqual(self.call("ask_state")["next"], NEXT.format(quarters="2026-Q3"))
+
+    def test_next_is_null_while_work_runs_or_waits(self):
+        import asks
+        drv = self.books()
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+        self.check()
+        out = asks.request_work(self.conn, "check", "operator")         # waits
+        self.assertEqual((out["waiting"], out["next"]), (1, None))
+        self.assertEqual(asks.ask_state(self.conn)["next"], None)
+        drv.claim(started_by="operator")                                 # takes it: runs
+        self.steps_to("snapshot")
+        state = asks.ask_state(self.conn)
+        self.assertIsNotNone(state["running"])
+        self.assertTrue(state["left_open"])
+        self.assertIsNone(state["next"])
+        self.steps_to("view")                                            # closing
+        state = asks.ask_state(self.conn)
+        self.assertTrue(state["running"]["closing"])
+        self.assertTrue(state["left_open"])
+        self.assertIsNone(state["next"])
+
+    def test_next_is_null_when_nothing_is_missing(self):
+        import asks
+        drv = self.books()
+        drv.pay_once("Adobe", 10000, "2026-07-03")
+        drv.gmail.invoice("Adobe", 10000, "EUR", "2026-07-03", "ADB-07")
+        self.check()
+        state = asks.ask_state(self.conn)
+        self.assertEqual((state["left_open"], state["next"]), ([], None))
+        drv.pay_once("OpenRouter", 1899, "2026-07-14")                   # a USD look-alike
+        drv.gmail.invoice("OpenRouter", 2200, "USD", "2026-07-13", "OR-551")
+        self.check()
+        state = asks.ask_state(self.conn)
+        self.assertEqual(state["left_open"],
+                         [{"quarter": "2026-Q3", "missing": 0, "to_confirm": 1}])
+        self.assertIsNone(state["next"])
+
+    def test_next_names_every_quarter_with_missing_documents_oldest_first(self):
+        import asks
+        drv = self.books(watermark="2026-04-01")
+        drv.pay_once("OpenRouter", 1899, "2026-05-14")                   # a USD look-alike
+        drv.gmail.invoice("OpenRouter", 2200, "USD", "2026-05-13", "OR-551")
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+        self.check()
+        # the run's stored closing words: a document is missing in Q3, not in Q2
+        self.assertEqual(self.run_row(drv.run)["end_text"], CARD_POSTED_MISSING)
+        state = asks.ask_state(self.conn)
+        self.assertEqual(state["left_open"],
+                         [{"quarter": "2026-Q2", "missing": 0, "to_confirm": 1},
+                          {"quarter": "2026-Q3", "missing": 1, "to_confirm": 0}])
+        self.assertEqual(state["next"], NEXT.format(quarters="2026-Q3"))
+        drv.pay_once("Mailchimp", 1300, "2026-05-21")                    # nothing anywhere
+        self.check()
+        state = asks.ask_state(self.conn)
+        self.assertEqual([(e["quarter"], e["missing"]) for e in state["left_open"]],
+                         [("2026-Q2", 1), ("2026-Q3", 1)])
+        self.assertEqual(state["next"], NEXT.format(quarters="2026-Q2, 2026-Q3"))
+
+    def test_next_is_null_when_the_count_failed(self):
+        import asks, contextlib, io, views
+        drv = self.books()
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+        self.check()
+        self.assertIsNotNone(asks.ask_state(self.conn)["next"])
+
+        def failing(conn):
+            raise RuntimeError("counting failed")
+        self.patch(views, "left_open", failing)
+        with contextlib.redirect_stderr(io.StringIO()):
+            state = asks.ask_state(self.conn)
+        self.assertEqual((state["left_open"], state["next"]), (None, None))
+
+    def test_the_closing_texts(self):
+        import job
+        self.assertEqual((job.CARD_POSTED, job.CARD_POSTED_MISSING),
+                         (CARD_POSTED, CARD_POSTED_MISSING))
+
+    def test_the_closing_text_points_at_next_when_documents_are_missing(self):
+        import asks, job
+        drv = self.books()
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+        units = drv.run_job(started_by="operator")
+        self.assertEqual(units[-1], {**units[-1], "unit": "complete",
+                                     "text": CARD_POSTED_MISSING})
+        self.assertEqual(job.status(self.conn, drv.run)["text"], CARD_POSTED_MISSING)
+        self.assertEqual(asks.ask_state(self.conn)["next"], NEXT.format(quarters="2026-Q3"))
+
+    def test_the_closing_text_is_plain_when_nothing_is_missing(self):
+        import asks, job
+        drv = self.books()
+        drv.pay_once("Adobe", 10000, "2026-07-03")
+        drv.gmail.invoice("Adobe", 10000, "EUR", "2026-07-03", "ADB-07")
+        drv.pay_once("OpenRouter", 1899, "2026-07-14")                   # only to confirm
+        drv.gmail.invoice("OpenRouter", 2200, "USD", "2026-07-13", "OR-551")
+        units = drv.run_job(started_by="operator")
+        self.assertEqual((units[-1]["unit"], units[-1]["text"]), ("complete", CARD_POSTED))
+        self.assertEqual(job.status(self.conn, drv.run)["text"], CARD_POSTED)
+        self.assertEqual(asks.ask_state(self.conn)["left_open"],
+                         [{"quarter": "2026-Q3", "missing": 0, "to_confirm": 1}])
+
+    def test_the_closing_text_is_plain_when_the_count_failed(self):
+        import contextlib, io, job, views
+        drv = self.books()
+        drv.pay_once("Twilio", 2000, "2026-07-21")                       # nothing anywhere
+
+        def failing(conn):
+            raise RuntimeError("counting failed")
+        self.patch(views, "left_open", failing)
+        with contextlib.redirect_stderr(io.StringIO()):
+            units = drv.run_job(started_by="operator")
+        self.assertEqual((units[-1]["unit"], units[-1]["text"]), ("complete", CARD_POSTED))
+        self.assertEqual(job.status(self.conn, drv.run)["text"], CARD_POSTED)
 
     def test_two_quarters_are_listed_oldest_first(self):
         import asks, views
@@ -675,12 +827,16 @@ class LeftOpenMatrix(jc.RunCase):
             r = views.build_review(self.conn, **r["next"])
         return missing, confirm
 
-    def assert_agrees(self, moment):
-        """Both desk calls give, per quarter, what the views show; no other quarter."""
+    def assert_agrees(self, moment, next_=None):
+        """Both desk calls give, per quarter, what the views show; no other quarter. `next_`:
+        the ask_state answer's `next` (the request_work answer queues an ask, so its `next`
+        is null)."""
         import asks
         seen = {q: self.read_views(q) for q in (self.Q2, self.Q3)}
-        for how, answer in (("ask_state", asks.ask_state(self.conn)),
-                            ("request_work", asks.request_work(self.conn, "check", "operator"))):
+        for how, answer, nxt in (
+                ("ask_state", asks.ask_state(self.conn), next_),
+                ("request_work", asks.request_work(self.conn, "check", "operator"), None)):
+            self.assertEqual(answer["next"], nxt, (moment, how))
             left = {e["quarter"]: (e["missing"], e["to_confirm"]) for e in answer["left_open"]}
             self.assertLessEqual(set(left), set(seen), (moment, how, left))
             for q in seen:
@@ -703,7 +859,7 @@ class LeftOpenMatrix(jc.RunCase):
         return work.describe(self.conn, self.drv.pid_of(no))
 
     def test_left_open_equals_the_views_over_every_payment_state(self):
-        import db, job, views, work
+        import asks, db, job, views, work
         from tests.sim_job import JobDriver
         self.at_day(0)
         self.bind(watermark="2026-04-01")
@@ -832,8 +988,12 @@ class LeftOpenMatrix(jc.RunCase):
             if u["unit"] == "complete":
                 break
             self.drv.do(u, self.drv.token)
-        self.assertEqual(u["unit"], "complete")
+        self.assertEqual((u["unit"], u["text"]), ("complete", CARD_POSTED_MISSING))
+        # completed, with the ask made while it was closing still waiting: no `next`
         done = self.assert_agrees("completed")
+        self.run_check()                                   # the waiting asks' check
+        self.assertEqual(asks.ask_state(self.conn)["next"],
+                         NEXT.format(quarters=f"{self.Q2}, {self.Q3}"))
         # the matrix is not empty: both quarters have something open at the end
         self.assertTrue(done[self.Q2][1] and done[self.Q3][0], done)
         self.assertTrue(unfinished[self.Q2][1] and unfinished[self.Q3][0], unfinished)

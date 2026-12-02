@@ -12,10 +12,14 @@ import views  # noqa: E402
 
 DEAD_LINK = "HTTP 404 not_found; cached data unchanged"      # A dead bank link
 # issue #47: a finished run completes with what it checked (cards.checked_line); 0.11.2:
-# after a delivered end card, job.CARD_POSTED
+# after a delivered end card, job.CARD_POSTED (0.15.2: job.CARD_POSTED_MISSING while a
+# document is still missing)
 FINISHED_RE = (r"^(Q\d \d{4} checked: \d+ matched, \d+ to confirm, \d+ missing(, \d+ pending)?"
                r"|Nothing to check .*"
-               r"|The result card is posted in the chat; there is nothing to add\.)$")
+               r"|The result card is posted in the chat; there is nothing to add\."
+               r"|The result card is posted in the chat\. Documents are still missing: the "
+               r"desk calls ask_state\(\) and, when it gives a next, follows it before ending "
+               r"the turn\.)$")
 NO_TOOLS = ("Accounting check stopped: bank-feed's tools are not available to the finance "
             "specialist.")
 

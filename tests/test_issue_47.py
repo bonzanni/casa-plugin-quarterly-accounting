@@ -51,9 +51,10 @@ class EmptyCheck(StoreCase):
         drv.pay_once("Zapier", 1000, "2026-10-02")
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q3")
         units = drv.run_job(started_by="scheduled")
-        # 0.11.2: the operator's ask posts its end card; the completion says only that
+        # 0.11.2: the operator's ask posts its end card; the completion says only that,
+        # and (0.15.2) that a document is still missing (the later quarter's payment)
         import job
-        self.assertEqual(units[-1]["text"], job.CARD_POSTED)
+        self.assertEqual(units[-1]["text"], job.CARD_POSTED_MISSING)
         # Pinned on the card the operator got — the quarter's plain sentence,
         # the later quarter's payment summarised, no package for an empty quarter
         card = drv.posted_end()
@@ -91,7 +92,8 @@ class EmptyCheck(StoreCase):
         # first day; the (empty) quarter's end card says so plainly
         import job
         units, end = self.run_it("scheduled", quarter="2026-Q2")
-        self.assertEqual(units[-1]["text"], job.CARD_POSTED)
+        # 0.15.2: the books still miss a document (outside the empty quarter)
+        self.assertEqual(units[-1]["text"], job.CARD_POSTED_MISSING)
         # Pinned on the card the operator got
         self.assertTrue(views.displayed(end).startswith(
             "Nothing to check for Q2 2026 yet: the bank has no payment in it (the books start "
@@ -115,10 +117,11 @@ class EmptyCheck(StoreCase):
             drv.gmail.invoice("Zapier", 1000 * (i + 1), "EUR", drv.DATES[i], f"ZAP-{i + 1}")
         asks.request_work(self.conn, "check", "operator", quarter="2026-Q3")
         units = drv.run_job(started_by="scheduled")
-        # 0.11.2: a delivered end card makes the completion CARD_POSTED; the counts line
-        # (the completion without a delivered card) still counts the quarter
+        # 0.11.2: a delivered end card makes the completion CARD_POSTED (0.15.2: with a
+        # document still missing, CARD_POSTED_MISSING); the counts line (the completion
+        # without a delivered card) still counts the quarter
         import cards, job
-        self.assertEqual(units[-1]["text"], job.CARD_POSTED)
+        self.assertEqual(units[-1]["text"], job.CARD_POSTED_MISSING)
         # The counts are pinned on the card the operator got, not recomputed
         lines = drv.posted_end()["text"].split("\n")
         self.assertTrue(views.displayed(lines[0]).startswith("Q3 checked · 3 payments · "),

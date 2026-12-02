@@ -562,7 +562,8 @@ def t_job_status(args):
           "view lists them, less those the person stopped chasing) and `to_confirm` (matches "
           "waiting for the person's confirmation). These count the books as stored: while "
           "setup is stopped the views show the stop instead of the payments; null when they "
-          "could not be counted. "
+          "could not be counted. `next`: when a finished check left documents missing, what "
+          "to read before ending the turn. "
           "Whether to leave a working helper, resume one, or start one with exactly one of "
           "those tasks is yours to judge.",
           obj({"kind": S, "trigger": S, "doc_ids": AI, "quarter": Q}, ("kind", "trigger")))
@@ -575,8 +576,9 @@ def t_request_work(args):
 
 @register("ask_state",
           "Read-only. ask_state() reads how the accounting work stands — `running`, "
-          "`waiting`, `helper_task`, `take_over_task`, `left_open`, as request_work gives "
-          "them; call it "
+          "`waiting`, `helper_task`, `take_over_task`, `left_open` and `next` (`next`: when "
+          "a finished check left documents missing, what to read before ending the turn), as "
+          "request_work gives them; call it "
           "once each time a helper you started for the work ends, whatever it said. With an "
           "ask's kind and request_id, also that ask's `state` and the `line` to say.",
           obj({"kind": S, "request_id": I}))
