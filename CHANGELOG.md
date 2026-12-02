@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.2
+
+Same store schema (17). Works with the Casa versions 0.15.0 works with.
+
+- **After a check that left documents missing, the plugin's state answer tells the desk what
+  to read before it ends its turn.**
+
 ## 0.15.1
 
 Same store schema (17). Works with the Casa versions 0.15.0 works with.

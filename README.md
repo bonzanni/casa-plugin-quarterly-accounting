@@ -21,7 +21,8 @@ helper claims again with it after its context is summarised or it is resumed, pi
 what a step still owed. One unfinished run owns the store; a run whose helper is gone is
 taken over by name. Each time a helper ends, the desk reads how the work stands
 (`ask_state()`), with what the books still lack per quarter (`left_open`: payments still
-chased for a required document, matches to confirm), and does what still fits. A scheduled
+chased for a required document, matches to confirm; after a check that left documents
+missing, `next` names the views to read first), and does what still fits. A scheduled
 run is quiet and speaks only when there is something to say. The operator's taps (`verdict`)
 are recorded at once and each answer posts the next card; the bank ledger's tags and notes
 follow at the next check. The desk also answers the operator with posted views and their

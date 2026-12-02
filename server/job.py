@@ -263,6 +263,10 @@ TOPIC_MAX = 200     # one topic line: Casa keeps a summary's or completion's fir
 
 
 CARD_POSTED = "The result card is posted in the chat; there is nothing to add."
+# the run ends with a document still missing: the desk reads ask_state()'s `next`
+CARD_POSTED_MISSING = ("The result card is posted in the chat. Documents are still missing: "
+                       "the desk calls ask_state() and, when it gives a next, follows it before "
+                       "ending the turn.")
 HANDOVER_DONE = "The handed-over documents are filed; ask me where the quarter stands to see them."
 
 def run_end(conn, job_id) -> tuple:
@@ -289,8 +293,10 @@ def run_end(conn, job_id) -> tuple:
                              "u.end_render_id WHERE u.job_id=? AND r.delivered_at IS NOT NULL",
                              (job_id,)).fetchone()
         if shown is not None:
-            # 0.11.2 (one answer per ask; Casa #1332): the end card says it all
-            return CARD_POSTED, loop.WORDS["complete"]
+            # 0.11.2 (one answer per ask; Casa #1332): the end card says it all — unless the
+            # books still miss a document (decided here, as the run ends: the text is then
+            # stored); a count that fails is the plain text
+            return _card_posted(conn), loop.WORDS["complete"]
         if loop.handover_only(conn, job_id):
             # #67: a run that took only handovers checked no quarter — never "Qn checked"
             return HANDOVER_DONE, loop.WORDS["complete"]
@@ -300,6 +306,15 @@ def run_end(conn, job_id) -> tuple:
     text = said or views.clip(_end_line(r["outcome"], json.loads(r["report_json"] or "{}")),
                               TOPIC_MAX)
     return text, text
+
+
+def _card_posted(conn) -> str:
+    """CARD_POSTED, or CARD_POSTED_MISSING when a quarter of the books still has a missing
+    document (asks.counted_left_open: the count the state answer gives, None when it
+    failed)."""
+    import asks
+    left = asks.counted_left_open(conn)
+    return CARD_POSTED_MISSING if left and any(e["missing"] > 0 for e in left) else CARD_POSTED
 
 
 def _end_line(outcome, rep) -> str:
